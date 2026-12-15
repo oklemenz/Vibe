@@ -1254,6 +1254,26 @@ function firstRoomId() {
   // a shared file runs on any machine: the light quality steps down on a weak GPU (?q=high pins it)
   if (app.renderer && app.renderer.setAutoQuality && !app.param('q', '')) app.renderer.setAutoQuality(true);
 
+  // ---- portrait (phones): fill the width -------------------------------------------------------------------------
+  // The renderer shows the frame at the largest WHOLE scale that fits (crisp, even pixels). In portrait that can leave
+  // wide black side bars (a 780 px wide buffer: scale 1 draws only 480 px). There, when the whole scale
+  // wastes more than 10 % of the width, use the exact fitting scale instead (the renderer's sharp-bilinear path).
+  // ?scale=<n> pins the scale and turns this off.
+  // Measured on the drawing buffer itself (the renderer may cap its resolution below css × dpr, and applies a new size
+  // at the start of a frame), so it is re-checked once per frame: two integer compares.
+  if (app.renderer && app.renderer.setScale && !app.param('scale', 0) && typeof requestAnimationFrame === 'function') {
+    let bw = 0, bh = 0;
+    const fit = () => {
+      if (canvas.width !== bw || canvas.height !== bh) {
+        bw = canvas.width; bh = canvas.height;
+        const exact = Math.min(bw / W, bh / H), whole = Math.floor(exact);
+        if (bw > 0 && bh > 0) app.renderer.setScale(bh > bw && whole >= 1 && whole / exact < 0.9 ? exact : 0);
+      }
+      requestAnimationFrame(fit);
+    };
+    fit();
+  }
+
   // ---- mobile: no pinch / double-tap zoom (iOS ignores user-scalable=no) and no page scroll under the game ----------
   if (typeof document !== 'undefined' && document.addEventListener) {
     for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });

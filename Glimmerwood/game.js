@@ -31010,6 +31010,19 @@ ${rows}${b.warnings.length ? `
       return SCENE;
     } };
     if (app.renderer && app.renderer.setAutoQuality && !app.param("q", "")) app.renderer.setAutoQuality(true);
+    if (app.renderer && app.renderer.setScale && !app.param("scale", 0) && typeof requestAnimationFrame === "function") {
+      let bw = 0, bh = 0;
+      const fit = () => {
+        if (canvas.width !== bw || canvas.height !== bh) {
+          bw = canvas.width;
+          bh = canvas.height;
+          const exact = Math.min(bw / W, bh / H), whole = Math.floor(exact);
+          if (bw > 0 && bh > 0) app.renderer.setScale(bh > bw && whole >= 1 && whole / exact < 0.9 ? exact : 0);
+        }
+        requestAnimationFrame(fit);
+      };
+      fit();
+    }
     if (typeof document !== "undefined" && document.addEventListener) {
       for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
       let lastTouch = 0;
