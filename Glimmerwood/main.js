@@ -3,7 +3,7 @@
 // three powers (Leap, Cling, Dash), three Ember Seeds for the Elder Tree, a boss in the Heart of the Grove.
 // Every px is procedural; light is computed by the engine (deferred 2D light, bloom, haze), the palette snaps it.
 import {
-  createApp, STEP, setFrame, bakeScene, parseGrid, createTilemap, createMoverWorld, createCamera, TILE, Z, font, makeIcon, drawIcon, DEFAULT_PAD_BUTTONS,
+  createApp, readParam, STEP, setFrame, bakeScene, bakeSceneSteps, parseGrid, createTilemap, createMoverWorld, createCamera, TILE, Z, font, makeIcon, drawIcon, DEFAULT_PAD_BUTTONS,
 } from './engine/pixelcore.js';
 import { createHeroCtl } from './game/ctl.js';
 import { ROOMS, START_ROOM } from './game/world.js';
@@ -38,6 +38,19 @@ const ABILITY_INFO = {
   cling: { name: 'BARK CLING', how: 'Hold toward a wall to slide; JUMP to kick off it.' },
   dash: { name: 'WIND DASH', how: 'Press C / SHIFT to dash. Dash through bramble walls.' },
 };
+// title-screen controls table: one column per action, one row per device (TOUCH shows once a finger touched the game)
+const HELP = (() => {
+  const head = ['', 'MOVE', 'JUMP', 'STRIKE', 'DASH', 'HEAL', 'MAP', 'PAUSE'];
+  const rows = [
+    ['KEYS', 'ARROWS', 'Z/SPACE', 'X', 'C/SHIFT', 'E HOLD', 'M', 'ESC'],
+    ['PAD', 'STICK', 'A', 'X', 'B/RB', 'LB', 'SELECT', 'START'],
+    ['TOUCH', 'SIDES', 'TOP', 'CENTRE', 'CORNERS', 'BOTTOM', 'MAP', 'II'],
+  ];
+  const cols = head.map((_, c) => Math.max(...[head, ...rows].map((r) => font.measure(r[c], FONT_UI))));
+  const sum = cols.reduce((a, b) => a + b, 0);
+  const gap = Math.max(6, Math.min(14, Math.floor((W - 40 - sum) / (cols.length - 1))));   // fit the frame with a margin
+  return { head, rows, cols, gap, width: sum + gap * (cols.length - 1) };
+})();
 
 // ---- persistent state ---------------------------------------------------------------------------------------
 const SAVE_KEY = 'glimmerwood.save.v1';
@@ -60,9 +73,8 @@ for (const r of Object.values(ROOMS)) for (const row of /** @type {any} */ (r).r
 const STACK0 = biomeStack(BIOMES.glade);
 /** @type {Map<string, any>} */
 const CACHE = new Map();
-/** @param {string} id */
-function buildRoom(id) {
-  if (CACHE.has(id)) { const c = CACHE.get(id); CACHE.delete(id); CACHE.set(id, c); return c; }
+/** everything a room's bake needs (grid, biome, stages): shared by buildRoom and buildRoomAsync @param {string} id */
+function roomPlan(id) {
   const def = /** @type {any} */ (ROOMS)[id];
   const exits = def.exits.map((/** @type {any} */ e, /** @type {number} */ i) => ({ ...e, id: i }));
   const grid = parseGrid(def.rows, /** @type {any} */ (LEGEND), { exits, seed: hashStr(id) });
@@ -71,13 +83,43 @@ function buildRoom(id) {
   const env = biomeEnv(b, stack);
   const out = { crystals: /** @type {any[]} */ ([]) };
   const stages = roomStages({ grid, seed: hashStr(id) }, b, out);
-  const t0 = performance.now();
-  const baked = bakeScene({ grid, layers: stack.layers, stages, view: [W, H], seed: hashStr(id) });
-  const ms = performance.now() - t0;
-  const room = { id, def, grid, biome: b, biomeId: def.biome, env, baked, lights: out.crystals, bakeMs: ms };
-  CACHE.set(id, room);
+  return { id, def, grid, b, env, out, stages, bake: { grid, layers: stack.layers, stages, view: [W, H], seed: hashStr(id) } };
+}
+/** @param {ReturnType<typeof roomPlan>} p @param {any} baked @param {number} ms */
+function cacheRoom(p, baked, ms) {
+  const room = { id: p.id, def: p.def, grid: p.grid, biome: p.b, biomeId: p.def.biome, env: p.env, baked, lights: p.out.crystals, bakeMs: ms };
+  CACHE.set(p.id, room);
   while (CACHE.size > 3) CACHE.delete(CACHE.keys().next().value);
   return room;
+}
+/** @param {string} id */
+function buildRoom(id) {
+  if (CACHE.has(id)) { const c = CACHE.get(id); CACHE.delete(id); CACHE.set(id, c); return c; }
+  const p = roomPlan(id);
+  const t0 = performance.now();
+  const baked = bakeScene(p.bake);
+  return cacheRoom(p, baked, performance.now() - t0);
+}
+/**
+ * The same bake as buildRoom, stepped (engine bakeSceneSteps): onStep(done, total) after every bake stage, and
+ * `pause()` is awaited whenever ~1/20 s of work has run, so the page can paint a loading bar in between.
+ * Same output as buildRoom (slicing only splits the work); the room lands in CACHE, so buildRoom(id) is then free.
+ * @param {string} id @param {(done: number, total: number) => void} onStep @param {() => Promise<void>} pause
+ */
+async function buildRoomAsync(id, onStep, pause) {
+  if (CACHE.has(id)) return CACHE.get(id);
+  const p = roomPlan(id);
+  const total = p.stages.length + 1;   // + the finishing passes after the last stage
+  let done = 0, work = 0, last = performance.now();
+  const it = bakeSceneSteps({ ...p.bake, budgetMs: 12 });
+  for (;;) {
+    const t = performance.now();
+    const r = it.next(true);
+    work += performance.now() - t;
+    if (r.done) { onStep(total, total); return cacheRoom(p, r.value, work); }
+    if (typeof r.value === 'string') onStep(++done, total);   // a stage finished (slices yield undefined)
+    if (performance.now() - last > 50) { await pause(); last = performance.now(); }
+  }
 }
 /** @param {string} s */
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 100000 + 1; }
@@ -856,16 +898,19 @@ function gameScene(app) {
   function drawTouchHint(ui) {
     if (!(TOUCH.hint > 0)) return;
     TOUCH.hint -= 1 / 60;
-    const a = Math.min(1, TOUCH.hint) * 0.5, y1 = Math.round(H * 0.32), y2 = Math.round(H * 0.8);
-    const zone = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ w, /** @type {number} */ h, /** @type {string} */ label) => {
+    const k = Math.min(1, TOUCH.hint), a = k * 0.5, y1 = Math.round(H * 0.32), y2 = Math.round(H * 0.8);
+    /** a zone: its action (bold) over the gesture, centred in the zone (or from y `at`) */
+    const zone = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ w, /** @type {number} */ h, /** @type {string} */ act, /** @type {string} */ how, /** @type {number} */ at = -1) => {
       ui.rect(x, y, w, h, UI[2], a * 0.35); ui.rect(x, y, w, 1, UI[4], a); ui.rect(x, y, 1, h, UI[4], a);
-      font.draw(ui, label, x + w / 2, y + h / 2 - 3, { font: FONT_TINY, color: UI[5], align: 'center', shadow: UI[0] });
+      const cx = x + Math.round(w / 2), cy = at >= 0 ? at : y + Math.round(h / 2) - 9;
+      font.draw(ui, act, cx, cy, { font: FONT_BOLD, color: UI[5], alpha: k, align: 'center', shadow: UI[0] });
+      font.draw(ui, how, cx, cy + 11, { font: FONT_UI, color: UI[4], alpha: k, align: 'center', shadow: UI[0] });
     };
-    zone(0, 0, W, y1, 'TAP: JUMP  (HOLD: HIGHER)');
-    zone(0, y1, Math.round(W * 0.38), y2 - y1, 'HOLD: LEFT'); zone(Math.round(W * 0.62), y1, W - Math.round(W * 0.62), y2 - y1, 'HOLD: RIGHT');
-    zone(Math.round(W * 0.38), y1, Math.round(W * 0.24), y2 - y1, 'TAP: STRIKE');
-    zone(0, y2, Math.round(W * 0.3), H - y2, 'DASH'); zone(Math.round(W * 0.7), y2, W - Math.round(W * 0.7), H - y2, 'DASH');
-    zone(Math.round(W * 0.3), y2, Math.round(W * 0.4), H - y2, 'DOWN / HOLD: HEAL');
+    zone(0, 0, W, y1, 'JUMP', 'TAP - HOLD FOR HIGHER', y1 - 30);   // the lower half: toasts (room name + line) use y 20-40
+    zone(0, y1, Math.round(W * 0.38), y2 - y1, 'LEFT', 'HOLD'); zone(Math.round(W * 0.62), y1, W - Math.round(W * 0.62), y2 - y1, 'RIGHT', 'HOLD');
+    zone(Math.round(W * 0.38), y1, Math.round(W * 0.24), y2 - y1, 'STRIKE', 'TAP');
+    zone(0, y2, Math.round(W * 0.3), H - y2, 'DASH', 'TAP'); zone(Math.round(W * 0.7), y2, W - Math.round(W * 0.7), H - y2, 'DASH', 'TAP');
+    zone(Math.round(W * 0.3), y2, Math.round(W * 0.4), H - y2, 'DOWN / HEAL', 'HOLD');
   }
   /** @param {any} ui */
   function drawHud(ui) {
@@ -971,10 +1016,27 @@ function gameScene(app) {
       if (sel) { ui.rect(W / 2 - 50, y - 3, 100, 13, UI[2], 0.7); }
       font.draw(ui, it, W / 2, y, { font: FONT_BOLD, color: sel ? UI[5] : UI[3], align: 'center', shadow: UI[0] });
     });
-    font.draw(ui, 'KEYS  ARROWS move   Z/SPACE/UP jump   X strike   C/SHIFT dash   E heal (hold)   M map   ESC pause', W / 2, H - 30, { font: FONT_TINY, color: UI[4], align: 'center', shadow: UI[0] });
-    font.draw(ui, 'GAMEPAD  A jump   X strike   B/RB dash   LB heal   SELECT map   START pause', W / 2, H - 40, { font: FONT_TINY, color: UI[3], align: 'center', shadow: UI[0] });
-    if (TOUCH.used) font.draw(ui, 'TOUCH  top: jump   sides: move   centre: strike   bottom corners: dash   bottom: heal/drop', W / 2, H - 50, { font: FONT_TINY, color: UI[4], align: 'center', shadow: UI[0] });
-    font.draw(ui, TOUCH.used ? 'tap the middle to start' : 'press Z or ENTER', W / 2, H - 18, { font: FONT_TINY, color: Math.floor(modeT * 2) % 2 ? UI[5] : UI[3], align: 'center', shadow: UI[0] });
+    drawHelpGrid(ui, TOUCH.used ? HELP.rows : HELP.rows.slice(0, 2), H - 30);
+    font.draw(ui, TOUCH.used ? 'TAP THE MIDDLE TO START' : 'PRESS Z OR ENTER', W / 2, H - 13, { font: FONT_UI, color: Math.floor(modeT * 2) % 2 ? UI[5] : UI[3], align: 'center', shadow: UI[0] });
+  }
+  /**
+   * The controls as a table: a header row of actions, one row per device, columns sized to their widest cell and the
+   * whole table centred. `bottom` is the y of the last row.
+   * @param {any} ui @param {string[][]} rows @param {number} bottom
+   */
+  function drawHelpGrid(ui, rows, bottom) {
+    const all = [HELP.head, ...rows], LH = 10, PAD = 4;
+    const y0 = bottom - (all.length - 1) * LH;
+    const x0 = Math.round((W - HELP.width) / 2);
+    ui.rect(x0 - PAD - 2, y0 - PAD, HELP.width + PAD * 2 + 4, (all.length - 1) * LH + 7 + PAD * 2, UI[0], 0.55);
+    all.forEach((row, r) => {
+      let x = x0;
+      row.forEach((cell, c) => {
+        const lab = c === 0, head = r === 0;
+        font.draw(ui, cell, x, y0 + r * LH, { font: FONT_UI, color: head ? SPIRIT[3] : lab ? UI[3] : UI[5], shadow: UI[0] });
+        x += HELP.cols[c] + HELP.gap;
+      });
+    });
   }
   /** @param {any} ui */
   function drawPause(ui) {
@@ -1102,8 +1164,88 @@ function gameScene(app) {
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
 let SCENE = /** @type {any} */ (null);
+
+// ---- loading screen (#loading in index.html / dev.html) ---------------------------------------------------------
+// The page shows it from the first paint (also while game.js downloads). Startup reports into it: the first room's
+// bake in steps (most of the wait), then the renderer and the first lit frame; it fades out once that frame is up.
+// No #loading element (tools, headless runs: node-run's DOM shim answers every id with a stub): every call is a
+// no-op and startup runs exactly as before.
+const LOADER = (() => {
+  const g = /** @type {any} */ (globalThis);
+  const el = !g.__PX_NODE_RUN__ && typeof document !== 'undefined' && document.getElementById ? document.getElementById('loading') : null;
+  const root = el && typeof el.querySelector === 'function' && el.classList ? el : null;
+  const bar = root && /** @type {HTMLElement | null} */ (root.querySelector('.loading_fill'));
+  const label = root && root.querySelector('.loading_label');
+  const pct = root && root.querySelector('.loading_pct');
+  let shown = 0, what = 'Loading', failed = false;
+  return {
+    on: !!root,
+    /** @param {number} f 0..1 (never goes back) @param {string} [text] the step's name (kept until the next one) */
+    set(f, text) {
+      if (!root || failed) return;
+      shown = Math.max(shown, Math.min(1, f));
+      if (text) what = text;
+      const n = Math.round(shown * 100);
+      if (bar) bar.style.width = `${n}%`;
+      if (pct) pct.textContent = `${n}%`;
+      if (label) label.textContent = what;
+      root.setAttribute('aria-valuenow', String(n));
+      root.setAttribute('aria-valuetext', `${what} ${n}%`);
+    },
+    /** a painted frame: rAF then a macrotask (the paint happens between); a frozen rAF falls back to a timer */
+    pause() {
+      if (typeof document !== 'undefined' && document.hidden) return Promise.resolve();   // nothing to paint: no wait
+      return new Promise((res) => {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(res, 0));
+        setTimeout(res, 120);
+      });
+    },
+    done() {
+      if (!root || failed) return;
+      this.set(1, 'Ready');
+      root.classList.add('loading-done');
+      const drop = () => { if (root.parentNode) root.parentNode.removeChild(root); };
+      // only the screen's own fade (the bar's width transition bubbles up here too)
+      root.addEventListener('transitionend', (e) => { if (e.target === root && e.propertyName === 'opacity') drop(); });
+      setTimeout(drop, 1000);   // no transition (reduced motion, hidden tab): remove anyway
+    },
+    fail() {
+      if (!root || failed || !root.parentNode) return;   // gone already: a later error is the game's, not the loader's
+      failed = true;
+      what = 'Glimmerwood could not start';
+      root.classList.add('loading-failed');
+      if (label) label.textContent = what;
+      root.setAttribute('aria-valuetext', what);
+    },
+  };
+})();
+if (LOADER.on) {
+  addEventListener('error', () => LOADER.fail());
+  addEventListener('unhandledrejection', () => LOADER.fail());
+}
+
+/**
+ * The room the initial scene enters first: mirrors gameScene's enter() (?room=, ?demo=1, else the title backdrop),
+ * read with the same parser as app.param, so both pick the same room (a miss only costs a bake without the bar).
+ */
+function firstRoomId() {
+  const search = typeof location !== 'undefined' ? String(location.search) : '';
+  const r = String(readParam(search, 'room', ''));
+  if (r) return Object.prototype.hasOwnProperty.call(ROOMS, r) ? r : 'glade';
+  return readParam(search, 'demo', false) ? START_ROOM : 'glade';
+}
+
 // startup runs in an async function (no top-level await) so the bundle can be a classic script that opens from file://
 (async () => {
+  if (LOADER.on) {
+    // bake the first room in steps before the app exists (it needs no GPU): the bar moves while the forest grows,
+    // and createApp's scene enter then takes the room straight from the cache
+    LOADER.set(0.08, 'Growing the forest');
+    await LOADER.pause();
+    await buildRoomAsync(firstRoomId(), (done, total) => LOADER.set(0.08 + 0.74 * (done / total)), () => LOADER.pause());
+    LOADER.set(0.84, 'Lighting the lanterns');
+    await LOADER.pause();
+  }
   const app = await createApp({ canvas, width: W, height: H, seed: 7,
     scenes: { game: (/** @type {any} */ a) => (SCENE = gameScene(a)) }, initial: 'game',
     input: { preset: 'platformer', extraActions: ['map'], extraKeys: { KeyM: ['map'], Tab: ['map'], ArrowUp: ['up', 'jump'], KeyW: ['up', 'jump'] }, padButtons: { ...DEFAULT_PAD_BUTTONS, 8: ['map'], 4: ['interact'] } },
@@ -1203,4 +1345,6 @@ let SCENE = /** @type {any} */ (null);
   canvas.focus();
   addEventListener('keydown', () => SFX.unlock(), { once: false });
   addEventListener('pointerdown', () => { SFX.unlock(); canvas.focus(); });
+  // the loading screen goes once the first frame is on screen (createApp drew and settled it)
+  if (LOADER.on) { LOADER.set(0.97); await LOADER.pause(); LOADER.done(); }
 })();

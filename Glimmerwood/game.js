@@ -29068,6 +29068,18 @@ ${rows}${b.warnings.length ? `
     cling: { name: "BARK CLING", how: "Hold toward a wall to slide; JUMP to kick off it." },
     dash: { name: "WIND DASH", how: "Press C / SHIFT to dash. Dash through bramble walls." }
   };
+  var HELP = (() => {
+    const head = ["", "MOVE", "JUMP", "STRIKE", "DASH", "HEAL", "MAP", "PAUSE"];
+    const rows = [
+      ["KEYS", "ARROWS", "Z/SPACE", "X", "C/SHIFT", "E HOLD", "M", "ESC"],
+      ["PAD", "STICK", "A", "X", "B/RB", "LB", "SELECT", "START"],
+      ["TOUCH", "SIDES", "TOP", "CENTRE", "CORNERS", "BOTTOM", "MAP", "II"]
+    ];
+    const cols = head.map((_, c) => Math.max(...[head, ...rows].map((r) => font_exports.measure(r[c], FONT_UI2))));
+    const sum = cols.reduce((a, b) => a + b, 0);
+    const gap = Math.max(6, Math.min(14, Math.floor((W - 40 - sum) / (cols.length - 1))));
+    return { head, rows, cols, gap, width: sum + gap * (cols.length - 1) };
+  })();
   var SAVE_KEY = "glimmerwood.save.v1";
   function freshState() {
     return {
@@ -29141,13 +29153,7 @@ ${rows}${b.warnings.length ? `
   ) for (const ch of row) if (ch === "o") ORB_TOTAL++;
   var STACK0 = biomeStack(BIOMES.glade);
   var CACHE2 = /* @__PURE__ */ new Map();
-  function buildRoom(id) {
-    if (CACHE2.has(id)) {
-      const c = CACHE2.get(id);
-      CACHE2.delete(id);
-      CACHE2.set(id, c);
-      return c;
-    }
+  function roomPlan(id) {
     const def = (
       /** @type {any} */
       ROOMS[id]
@@ -29167,13 +29173,46 @@ ${rows}${b.warnings.length ? `
       []
     ) };
     const stages = roomStages({ grid, seed: hashStr(id) }, b, out);
-    const t0 = performance.now();
-    const baked = bakeScene({ grid, layers: stack.layers, stages, view: [W, H], seed: hashStr(id) });
-    const ms = performance.now() - t0;
-    const room = { id, def, grid, biome: b, biomeId: def.biome, env, baked, lights: out.crystals, bakeMs: ms };
-    CACHE2.set(id, room);
+    return { id, def, grid, b, env, out, stages, bake: { grid, layers: stack.layers, stages, view: [W, H], seed: hashStr(id) } };
+  }
+  function cacheRoom(p, baked, ms) {
+    const room = { id: p.id, def: p.def, grid: p.grid, biome: p.b, biomeId: p.def.biome, env: p.env, baked, lights: p.out.crystals, bakeMs: ms };
+    CACHE2.set(p.id, room);
     while (CACHE2.size > 3) CACHE2.delete(CACHE2.keys().next().value);
     return room;
+  }
+  function buildRoom(id) {
+    if (CACHE2.has(id)) {
+      const c = CACHE2.get(id);
+      CACHE2.delete(id);
+      CACHE2.set(id, c);
+      return c;
+    }
+    const p = roomPlan(id);
+    const t0 = performance.now();
+    const baked = bakeScene(p.bake);
+    return cacheRoom(p, baked, performance.now() - t0);
+  }
+  async function buildRoomAsync(id, onStep, pause) {
+    if (CACHE2.has(id)) return CACHE2.get(id);
+    const p = roomPlan(id);
+    const total = p.stages.length + 1;
+    let done = 0, work = 0, last = performance.now();
+    const it = bakeSceneSteps({ ...p.bake, budgetMs: 12 });
+    for (; ; ) {
+      const t = performance.now();
+      const r = it.next(true);
+      work += performance.now() - t;
+      if (r.done) {
+        onStep(total, total);
+        return cacheRoom(p, r.value, work);
+      }
+      if (typeof r.value === "string") onStep(++done, total);
+      if (performance.now() - last > 50) {
+        await pause();
+        last = performance.now();
+      }
+    }
   }
   function hashStr(s) {
     let h = 2166136261;
@@ -30417,20 +30456,22 @@ ${rows}${b.warnings.length ? `
     function drawTouchHint(ui) {
       if (!(TOUCH.hint > 0)) return;
       TOUCH.hint -= 1 / 60;
-      const a = Math.min(1, TOUCH.hint) * 0.5, y1 = Math.round(H * 0.32), y2 = Math.round(H * 0.8);
-      const zone = (x, y, w, h, label) => {
+      const k = Math.min(1, TOUCH.hint), a = k * 0.5, y1 = Math.round(H * 0.32), y2 = Math.round(H * 0.8);
+      const zone = (x, y, w, h, act, how, at = -1) => {
         ui.rect(x, y, w, h, UI[2], a * 0.35);
         ui.rect(x, y, w, 1, UI[4], a);
         ui.rect(x, y, 1, h, UI[4], a);
-        font_exports.draw(ui, label, x + w / 2, y + h / 2 - 3, { font: FONT_TINY2, color: UI[5], align: "center", shadow: UI[0] });
+        const cx = x + Math.round(w / 2), cy = at >= 0 ? at : y + Math.round(h / 2) - 9;
+        font_exports.draw(ui, act, cx, cy, { font: FONT_BOLD2, color: UI[5], alpha: k, align: "center", shadow: UI[0] });
+        font_exports.draw(ui, how, cx, cy + 11, { font: FONT_UI2, color: UI[4], alpha: k, align: "center", shadow: UI[0] });
       };
-      zone(0, 0, W, y1, "TAP: JUMP  (HOLD: HIGHER)");
-      zone(0, y1, Math.round(W * 0.38), y2 - y1, "HOLD: LEFT");
-      zone(Math.round(W * 0.62), y1, W - Math.round(W * 0.62), y2 - y1, "HOLD: RIGHT");
-      zone(Math.round(W * 0.38), y1, Math.round(W * 0.24), y2 - y1, "TAP: STRIKE");
-      zone(0, y2, Math.round(W * 0.3), H - y2, "DASH");
-      zone(Math.round(W * 0.7), y2, W - Math.round(W * 0.7), H - y2, "DASH");
-      zone(Math.round(W * 0.3), y2, Math.round(W * 0.4), H - y2, "DOWN / HOLD: HEAL");
+      zone(0, 0, W, y1, "JUMP", "TAP - HOLD FOR HIGHER", y1 - 30);
+      zone(0, y1, Math.round(W * 0.38), y2 - y1, "LEFT", "HOLD");
+      zone(Math.round(W * 0.62), y1, W - Math.round(W * 0.62), y2 - y1, "RIGHT", "HOLD");
+      zone(Math.round(W * 0.38), y1, Math.round(W * 0.24), y2 - y1, "STRIKE", "TAP");
+      zone(0, y2, Math.round(W * 0.3), H - y2, "DASH", "TAP");
+      zone(Math.round(W * 0.7), y2, W - Math.round(W * 0.7), H - y2, "DASH", "TAP");
+      zone(Math.round(W * 0.3), y2, Math.round(W * 0.4), H - y2, "DOWN / HEAL", "HOLD");
     }
     function drawHud(ui) {
       const cx = W / 2, y = H - 14;
@@ -30604,10 +30645,22 @@ ${rows}${b.warnings.length ? `
         }
         font_exports.draw(ui, it, W / 2, y, { font: FONT_BOLD2, color: sel ? UI[5] : UI[3], align: "center", shadow: UI[0] });
       });
-      font_exports.draw(ui, "KEYS  ARROWS move   Z/SPACE/UP jump   X strike   C/SHIFT dash   E heal (hold)   M map   ESC pause", W / 2, H - 30, { font: FONT_TINY2, color: UI[4], align: "center", shadow: UI[0] });
-      font_exports.draw(ui, "GAMEPAD  A jump   X strike   B/RB dash   LB heal   SELECT map   START pause", W / 2, H - 40, { font: FONT_TINY2, color: UI[3], align: "center", shadow: UI[0] });
-      if (TOUCH.used) font_exports.draw(ui, "TOUCH  top: jump   sides: move   centre: strike   bottom corners: dash   bottom: heal/drop", W / 2, H - 50, { font: FONT_TINY2, color: UI[4], align: "center", shadow: UI[0] });
-      font_exports.draw(ui, TOUCH.used ? "tap the middle to start" : "press Z or ENTER", W / 2, H - 18, { font: FONT_TINY2, color: Math.floor(modeT * 2) % 2 ? UI[5] : UI[3], align: "center", shadow: UI[0] });
+      drawHelpGrid(ui, TOUCH.used ? HELP.rows : HELP.rows.slice(0, 2), H - 30);
+      font_exports.draw(ui, TOUCH.used ? "TAP THE MIDDLE TO START" : "PRESS Z OR ENTER", W / 2, H - 13, { font: FONT_UI2, color: Math.floor(modeT * 2) % 2 ? UI[5] : UI[3], align: "center", shadow: UI[0] });
+    }
+    function drawHelpGrid(ui, rows, bottom) {
+      const all = [HELP.head, ...rows], LH = 10, PAD4 = 4;
+      const y0 = bottom - (all.length - 1) * LH;
+      const x0 = Math.round((W - HELP.width) / 2);
+      ui.rect(x0 - PAD4 - 2, y0 - PAD4, HELP.width + PAD4 * 2 + 4, (all.length - 1) * LH + 7 + PAD4 * 2, UI[0], 0.55);
+      all.forEach((row, r) => {
+        let x = x0;
+        row.forEach((cell, c) => {
+          const lab2 = c === 0, head = r === 0;
+          font_exports.draw(ui, cell, x, y0 + r * LH, { font: FONT_UI2, color: head ? SPIRIT[3] : lab2 ? UI[3] : UI[5], shadow: UI[0] });
+          x += HELP.cols[c] + HELP.gap;
+        });
+      });
     }
     function drawPause(ui) {
       ui.rect(0, 0, W, H, UI[0], 0.7);
@@ -30869,7 +30922,80 @@ ${rows}${b.warnings.length ? `
     /** @type {any} */
     null
   );
+  var LOADER = (() => {
+    const g = (
+      /** @type {any} */
+      globalThis
+    );
+    const el = !g.__PX_NODE_RUN__ && typeof document !== "undefined" && document.getElementById ? document.getElementById("loading") : null;
+    const root = el && typeof el.querySelector === "function" && el.classList ? el : null;
+    const bar = root && /** @type {HTMLElement | null} */
+    root.querySelector(".loading_fill");
+    const label = root && root.querySelector(".loading_label");
+    const pct = root && root.querySelector(".loading_pct");
+    let shown = 0, what = "Loading", failed = false;
+    return {
+      on: !!root,
+      /** @param {number} f 0..1 (never goes back) @param {string} [text] the step's name (kept until the next one) */
+      set(f2, text) {
+        if (!root || failed) return;
+        shown = Math.max(shown, Math.min(1, f2));
+        if (text) what = text;
+        const n = Math.round(shown * 100);
+        if (bar) bar.style.width = `${n}%`;
+        if (pct) pct.textContent = `${n}%`;
+        if (label) label.textContent = what;
+        root.setAttribute("aria-valuenow", String(n));
+        root.setAttribute("aria-valuetext", `${what} ${n}%`);
+      },
+      /** a painted frame: rAF then a macrotask (the paint happens between); a frozen rAF falls back to a timer */
+      pause() {
+        if (typeof document !== "undefined" && document.hidden) return Promise.resolve();
+        return new Promise((res) => {
+          if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(res, 0));
+          setTimeout(res, 120);
+        });
+      },
+      done() {
+        if (!root || failed) return;
+        this.set(1, "Ready");
+        root.classList.add("loading-done");
+        const drop = () => {
+          if (root.parentNode) root.parentNode.removeChild(root);
+        };
+        root.addEventListener("transitionend", (e) => {
+          if (e.target === root && e.propertyName === "opacity") drop();
+        });
+        setTimeout(drop, 1e3);
+      },
+      fail() {
+        if (!root || failed || !root.parentNode) return;
+        failed = true;
+        what = "Glimmerwood could not start";
+        root.classList.add("loading-failed");
+        if (label) label.textContent = what;
+        root.setAttribute("aria-valuetext", what);
+      }
+    };
+  })();
+  if (LOADER.on) {
+    addEventListener("error", () => LOADER.fail());
+    addEventListener("unhandledrejection", () => LOADER.fail());
+  }
+  function firstRoomId() {
+    const search = typeof location !== "undefined" ? String(location.search) : "";
+    const r = String(readParam(search, "room", ""));
+    if (r) return Object.prototype.hasOwnProperty.call(ROOMS, r) ? r : "glade";
+    return readParam(search, "demo", false) ? START_ROOM : "glade";
+  }
   (async () => {
+    if (LOADER.on) {
+      LOADER.set(0.08, "Growing the forest");
+      await LOADER.pause();
+      await buildRoomAsync(firstRoomId(), (done, total) => LOADER.set(0.08 + 0.74 * (done / total)), () => LOADER.pause());
+      LOADER.set(0.84, "Lighting the lanterns");
+      await LOADER.pause();
+    }
     const app = await createApp({
       canvas,
       width: W,
@@ -30991,5 +31117,10 @@ ${rows}${b.warnings.length ? `
       SFX.unlock();
       canvas.focus();
     });
+    if (LOADER.on) {
+      LOADER.set(0.97);
+      await LOADER.pause();
+      LOADER.done();
+    }
   })();
 })();

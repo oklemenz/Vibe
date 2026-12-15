@@ -2,7 +2,6 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-
 <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="description" content="Glimmerwood: a small pixel Metroidvania">
 <meta name="theme-color" content="#000000">
@@ -25,9 +24,16 @@
     <canvas id="view" tabindex="0" aria-label="pixelcore view"></canvas>
   </div>
 </div>
+<div id="loading" class="loading" role="progressbar" aria-label="Loading Glimmerwood" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <div class="loading_box">
+    <div class="loading_moth" aria-hidden="true"></div>
+    <div class="loading_title">GLIMMERWOOD</div>
+    <div class="loading_bar"><div class="loading_fill"></div></div>
+    <div class="loading_meta"><span class="loading_label">Loading</span><span class="loading_pct">0%</span></div>
+  </div>
+</div>
 <pre id="err"></pre>
 <script>
-  // WebGL2 missing or a startup error: say so on the page instead of a black screen.
   addEventListener('error', (e) => { document.getElementById('err').textContent = String(e.message || e); });
   addEventListener('unhandledrejection', (e) => { document.getElementById('err').textContent = String(e.reason && e.reason.stack || e.reason); });
 </script>

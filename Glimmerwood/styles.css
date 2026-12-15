@@ -8,6 +8,7 @@ body {
   margin: 0;
   padding: 0;
   background-color: black;
+  margin-top: 0.5px;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -58,9 +59,96 @@ canvas {
 
 #err {
   position: fixed;
+  z-index: 11;
   left: calc(8px + env(safe-area-inset-left, 0px));
   bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   color: #e66;
   font: 12px/1.4 monospace;
   white-space: pre-wrap;
+}
+
+.loading {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 50% 60%, #241c3c 0%, #0a0814 70%);
+  color: #f2eaff;
+  font: bold 12px/1 ui-monospace, Menlo, Consolas, monospace;
+  opacity: 1;
+  touch-action: none; /* iOS ignores user-scalable=no: no pinch / double-tap zoom on the loading screen either */
+  transition: opacity 0.45s ease-out;
+}
+.loading.loading-done {
+  opacity: 0;
+  pointer-events: none;
+}
+.loading_box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(320px, 72vw);
+}
+.loading_moth {
+  width: 8px;
+  height: 8px;
+  background: #fff0c0;
+  box-shadow: 0 0 6px 3px #ffc860, 0 0 22px 10px rgba(240, 138, 42, 0.35);
+  animation: loading-bob 1.6s steps(8) infinite;
+}
+.loading_title {
+  font-size: 20px;
+  letter-spacing: 6px;
+  padding-left: 6px; /* letter-spacing trails the last glyph: keep the word centred */
+  color: #cdeeff;
+  text-shadow: 2px 2px 0 #24406e;
+}
+.loading_bar {
+  box-sizing: border-box;
+  width: 100%;
+  height: 12px;
+  padding: 2px;
+  border: 2px solid #4a3a70;
+  background: #0a0814;
+}
+.loading_fill {
+  width: 0%;
+  height: 100%;
+  background: repeating-linear-gradient(90deg, #8cc4f0 0 6px, #8ad8ff 6px 8px);
+  box-shadow: 0 0 8px rgba(138, 216, 255, 0.5);
+  /* no width transition: the bake blocks the main thread between steps, so an animated fill would lag a step behind */
+}
+.loading_meta {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  color: #9a8ac8;
+  letter-spacing: 1px;
+}
+.loading_label::after {
+  content: '';
+  display: inline-block;
+  width: 3ch;
+  text-align: left;
+  animation: loading-dots 1.2s steps(4) infinite;
+}
+.loading.loading-failed .loading_fill { background: #e66; box-shadow: none; }
+.loading.loading-failed .loading_moth,
+.loading.loading-failed .loading_label::after { animation: none; content: ''; opacity: 0.3; }
+@keyframes loading-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes loading-dots {
+  0% { content: ''; }
+  25% { content: '.'; }
+  50% { content: '..'; }
+  75% { content: '...'; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading { transition: none; }
+  .loading_moth, .loading_label::after { animation: none; }
 }
