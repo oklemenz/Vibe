@@ -1,5 +1,11 @@
 # Vibe
 
+## Glimmerwood
+
+- Play: [Click to Start](https://glimmerwood.oklemenz.de)
+- GitHub: [Click to Start](https://oklemenz.github.io/Vibe/Glimmerwood/index.html)
+- Source: [Directory](./Glimmerwood)
+
 ## Cubee
 
 - Play: [Click to Start](https://cubee.oklemenz.de)

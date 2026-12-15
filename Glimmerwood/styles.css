@@ -1,0 +1,66 @@
+/* Layout: the canvas sits in .game > .game_container, which fills the window.
+   No overflow:hidden / dvh on html/body, so iOS Safari can collapse its toolbars in landscape.
+   In landscape the container stops above the home-indicator inset. */
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: black;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (orientation: landscape) {
+  html,
+  body {
+    width: 100vw;
+    height: 100vh;
+  }
+}
+
+body,
+body * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.game,
+.game_container {
+  display: block;
+  touch-action: none;
+  margin: auto;
+  width: 100%;
+  height: 100%;
+}
+
+@media (orientation: landscape) {
+  .game,
+  .game_container {
+    width: 100vw;
+    height: calc(100vh - env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* The renderer draws the low-res frame at the largest whole-number scale that fits the canvas, letterboxed. */
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+#err {
+  position: fixed;
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  color: #e66;
+  font: 12px/1.4 monospace;
+  white-space: pre-wrap;
+}
