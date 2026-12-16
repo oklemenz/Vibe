@@ -1,5 +1,5 @@
 // @ts-check
-// A small, complete side-view platformer controller on top of mover.js: run / brake / turn, buffered jump with
+// A small, complete side-view platformer controller on top of engine/phys/mover.js: run / brake / turn, buffered jump with
 // coyote time, variable height (release cuts), floaty apex, fast fall, down+jump through one-way platforms,
 // ceiling corner correction, ledge pop, ladders ('H' tiles), riding moving solids (world.addSolid, phys/ride.js) —
 // and, as feel OPTIONS (off by default): steep climbs (STEP_UP), sliding down steep slopes (SLIDE_ANGLE), wall slide
@@ -28,19 +28,25 @@
 //
 // Reads actions 'left' 'right' 'up' 'down' and `jumpAction` (default 'jump') from an Input (core/input.js) or
 // anything with the same down/pressed/buffered/consume/axisX/axisY methods (an autopilot: core/input.js
-// createVirtualInput). Abilities beyond this (dash, glide, attacks) belong to your game: copy this file and extend it.
+// createVirtualInput). This file is Glimmerwood's extended copy of engine/phys/platformer.js (see below); attacks stay in main.js.
 // A mode switch (vehicle, water, power-up) swaps numbers in place: Object.assign(hero.feel, {...}); every key is read
 // each tick except BODY_W / BODY_H.
 // Events emitted through opts.onEvent: 'jump' {x,y}, 'land' {x,y,fall,speed,hard,mat}, 'drop' {}, 'ladder' {on},
 // 'walljump' {x,y,dir} (dir = the way it kicks), 'slide' {on}, 'wallslide' {on}, 'water' {on,x,y,speed} (feet enter /
-// leave water, with or without SWIM: splash, hurt or respawn on it), 'stroke' {x,y} (a swim stroke).
+// leave water, with or without SWIM: splash, hurt or respawn on it), 'stroke' {x,y}; + 'airjump' 'dash' 'dashhit' 'glide' 'slam' 'slamland' 'tether'.
 //
 // Rides (lifts, floating decks, carts): phys/ride.js createRide; this file re-exports it and createPilot (phys/pilot.js, an
 // autopilot that walks, jumps gaps, climbs ladders and boards rides along a route).
 
-import { PLATFORMER_FEEL } from '../engine/phys/mover.js';
-import { approach } from '../engine/core/math.js';
-// GLIMMERWOOD: copy of engine/phys/platformer.js extended with AIR_JUMPS (double jump), DASH and a knockback hook.
+import { PLATFORMER_FEEL } from '../../engine/phys/mover.js';
+import { approach } from '../../engine/core/math.js';
+// GLIMMERWOOD: copy of engine/phys/platformer.js extended with AIR_JUMPS (double jump), DASH and a knockback hook, and
+// for stage 2: GLIDE (hold jump while falling; pl.updraft = true lifts a glider), SLAM (air + down + 'attack': a
+// plunge, events 'slam' / 'slamland'), DIVE (without it a swimmer only floats; with it sinks freely, WATER_DASH dashes
+// under water) and pl.current (px/s of water current pushing a swimmer, set by the game each tick); for stage 3:
+// TETHER (pl.attach(ax, ay) hangs the body on a light-rope from an anchor: a pendulum swing with gravity, LEFT/RIGHT
+// pump it, UP/DOWN reel the rope in/out, JUMP lets go keeping the swing's speed plus TETHER_BOOST and refills the air
+// jump and dash; events 'tether' {on, x, y}). The game decides when to attach (anchor in reach, dash pressed in air).
 
 /**
  * @typedef {typeof PLATFORMER_FEEL} PlatformerFeel
@@ -54,7 +60,7 @@ import { approach } from '../engine/core/math.js';
  * @property {() => number} axisY
  *
  * @typedef {Object} PlatformerAnim   what a rig reads (never write gameplay from the rig)
- * @property {'idle' | 'run' | 'jump' | 'fall' | 'climb' | 'slide' | 'wall' | 'swim'} state
+ * @property {'idle' | 'run' | 'jump' | 'fall' | 'climb' | 'slide' | 'wall' | 'swim' | 'dash' | 'glide' | 'slam' | 'tether'} state
  * @property {boolean} inWater  feet in water (any depth)
  * @property {number} waterDepth  px from the surface down to the feet (0 dry)
  * @property {number} slope   dy/dx of the ground underfoot (+ = down to the right; 0 in the air)
@@ -71,13 +77,15 @@ import { approach } from '../engine/core/math.js';
  */
 
 /**
- * @param {import('./mover.js').MoverWorld} world
+ * @param {import('../../engine/phys/mover.js').MoverWorld} world
  * @param {number} x @param {number} y   top-left of the body
  * @param {{ feel?: Partial<PlatformerFeel>, jumpAction?: string, onEvent?: (type: string, payload: any) => void }} [opts]
  */
 export function createHeroCtl(world, x, y, opts = {}) {
   /** @type {PlatformerFeel} */
-  const F = { ...PLATFORMER_FEEL, AIR_JUMPS: 0, AIR_JUMP_SPEED: 260, DASH: 0, DASH_SPEED: 330, DASH_TIME: 0.17, DASH_COOL: 0.3, ...(opts.feel ?? {}) };
+  const F = { ...PLATFORMER_FEEL, AIR_JUMPS: 0, AIR_JUMP_SPEED: 260, DASH: 0, DASH_SPEED: 330, DASH_TIME: 0.17, DASH_COOL: 0.3,
+    GLIDE: 0, GLIDE_FALL: 45, GLIDE_RISE: 90, SLAM: 0, SLAM_SPEED: 420, SLAM_HANG: 0.08, DIVE: 0, WATER_DASH: 0,
+    TETHER_MIN: 20, TETHER_MAX: 84, TETHER_PUMP: 330, TETHER_REEL: 70, TETHER_BOOST: 110, TETHER_VMAX: 430, TETHER_DAMP: 0.12, ...(opts.feel ?? {}) };
   const JUMP = opts.jumpAction ?? 'jump';
   const emit = opts.onEvent ?? (() => {});
   const body = world.addActor(x, y, F.BODY_W, F.BODY_H);
@@ -118,6 +126,9 @@ export function createHeroCtl(world, x, y, opts = {}) {
     inWater: false, waterDepth: 0 };
   let wasWet = false, wetY = NaN, swimming = false, leaping = false;
   let airJumps = 0, dashT = 0, dashDir = 1, dashCool = 0, canDash = true, stun = 0;
+  let gliding = false, slamT = 0, slamming = false;
+  /** the rope while swinging: anchor, length, angle from straight down (+ = body right of the anchor), angular speed @type {null | { ax: number, ay: number, len: number, th: number, om: number, t: number }} */
+  let teth = null;
 
   const pl = {
     body,
@@ -135,14 +146,43 @@ export function createHeroCtl(world, x, y, opts = {}) {
     get dashDir() { return dashDir; },
     get stunned() { return stun > 0; },
     get airJumpsLeft() { return airJumps; },
+    get gliding() { return gliding; },
+    get slamming() { return slamming; },
+    get tethered() { return teth !== null; },
+    /** the rope (read-only: anchor ax/ay, len, th, t = seconds attached) or null */
+    get tether() { return teth; },
+    /** set by the game each tick: the body is inside an updraft column (a glider rises) */
+    updraft: false,
+    /** set by the game each tick: px/s of water current pushing the body while it swims */
+    current: 0,
     /** knockback: a push and a short loss of control @param {number} vx @param {number} vy @param {number} t */
-    knock(vx, vy, t = 0.25) { pl.vx = vx; pl.vy = vy; stun = t; dashT = 0; canCut = false; },
+    knock(vx, vy, t = 0.25) { pl.vx = vx; pl.vy = vy; stun = t; dashT = 0; slamming = false; canCut = false; if (teth) { teth = null; emit('tether', { on: false, x: body.x + body.w / 2, y: body.y + body.h / 2 }); } },
+    /**
+     * Hang on a light-rope from (ax, ay): the swing keeps the body's speed along the rope's tangent.
+     * @param {number} ax @param {number} ay
+     */
+    attach(ax, ay) {
+      if (teth || climbing) return false;
+      const cx = body.x + body.w / 2, cy = body.y + body.h / 2, dx = cx - ax, dy = cy - ay;
+      const len = Math.max(F.TETHER_MIN, Math.hypot(dx, dy)), th = Math.atan2(dx, dy);
+      teth = { ax, ay, len, th, om: (pl.vx * Math.cos(th) - pl.vy * Math.sin(th)) / len, t: 0 };
+      dashT = 0; slamming = false; canCut = false; coyote = 0;
+      if (gliding) { gliding = false; emit('glide', { on: false }); }
+      emit('tether', { on: true, x: ax, y: ay });
+      return true;
+    },
+    /** let go of the rope (no boost) */
+    release() { if (teth) { teth = null; emit('tether', { on: false, x: body.x + body.w / 2, y: body.y + body.h / 2 }); } },
     /** refill air jump and dash (bouncing off an enemy, a spirit lantern) */
     refresh() { airJumps = F.AIR_JUMPS; canDash = true; },
     endDash() { dashT = 0; },
+    /** stop a slam where it is (a bounce off a foe or thorns) */
+    endSlam() { slamming = false; slamT = 0; },
+    /** carry on plunging without the start hang (the floor under a slam broke) */
+    resumeSlam() { if (F.SLAM > 0) { slamming = true; slamT = 0; pl.vx = 0; pl.vy = F.SLAM_SPEED; } },
 
     /** Teleport (no velocity); the anim record follows at once. @param {number} nx @param {number} ny */
-    place(nx, ny) { body.place(nx, ny); pl.vx = 0; pl.vy = 0; peakY = body.y; body.updateContacts(); syncAnim(); },
+    place(nx, ny) { teth = null; body.place(nx, ny); pl.vx = 0; pl.vy = 0; peakY = body.y; body.updateContacts(); syncAnim(); },
 
     /**
      * One fixed tick.
@@ -156,8 +196,22 @@ export function createHeroCtl(world, x, y, opts = {}) {
       if (stun > 0) { stun = Math.max(0, stun - dt); ix = 0; }
       if (grounded) { airJumps = F.AIR_JUMPS; canDash = true; }
       if (dashCool > 0) dashCool = Math.max(0, dashCool - dt);
+      // ---- tether: a pendulum on the light-rope; JUMP lets go with the swing's momentum -------------------
+      if (teth) {
+        if (stun > 0 || climbing || body.inWater || (grounded && teth.t > 0.1)) pl.release();   // swung back onto ground: let go
+        else if (input.buffered(JUMP, F.INPUT_BUFFER)) {
+          input.consume(JUMP);
+          teth = null;
+          pl.vx *= 1.1; pl.vy = Math.min(pl.vy, 0) - F.TETHER_BOOST;
+          airJumps = F.AIR_JUMPS; canDash = true; canCut = false; body.rising = true; anim.jumpTick = anim.tick;
+          if (Math.abs(pl.vx) > 10) pl.facing = pl.vx > 0 ? 1 : -1;
+          emit('tether', { on: false, x: body.x + body.w / 2, y: body.y + body.h / 2, jump: true });
+          finish(dt, false);
+          return;
+        } else { swing(dt, ix, input.axisY()); finish(dt, false); return; }
+      }
       // ---- dash: a fixed burst, no gravity, once per airtime ------------------------------------------
-      if (F.DASH > 0 && stun <= 0 && dashT <= 0 && dashCool <= 0 && canDash && input.pressed('dash') && !climbing && !swimming) {
+      if (F.DASH > 0 && !teth && stun <= 0 && dashT <= 0 && dashCool <= 0 && canDash && input.pressed('dash') && !climbing && !slamming && (!swimming || F.WATER_DASH > 0)) {
         dashDir = ix !== 0 ? (ix > 0 ? 1 : -1) : pl.facing; pl.facing = dashDir;
         dashT = F.DASH_TIME; dashCool = F.DASH_COOL; if (!grounded) canDash = false; canCut = false; coyote = 0; wallTimer = 0;
         emit('dash', { x: body.x + body.w / 2, y: body.y + body.h / 2, dir: dashDir });
@@ -172,6 +226,28 @@ export function createHeroCtl(world, x, y, opts = {}) {
         if (dashT <= 0) pl.vx = dashDir * F.RUN_MAX;
         finish(dt, false);
         return;
+      }
+      // ---- slam: air + down + strike; a short hang, then a straight plunge until the feet hit ground ----------
+      if (F.SLAM > 0 && !slamming && stun <= 0 && !grounded && !climbing && !swimming && input.axisY() > 0 && input.pressed('attack')) {
+        slamming = true; slamT = F.SLAM_HANG; pl.vx = 0; pl.vy = 0; canCut = false; gliding = false;
+        emit('slam', { x: body.x + body.w / 2, y: body.y + body.h });
+      }
+      if (slamming) {
+        if (stun > 0 || climbing) slamming = false;
+        else {
+          pl.vx = 0;
+          if (slamT > 0) { slamT = Math.max(0, slamT - dt); pl.vy = 0; } else pl.vy = F.SLAM_SPEED;
+          body.rising = false; body.stickDown = true;
+          body.moveY(pl.vy * dt, onHitY, 0, 0);
+          body.updateContacts();
+          if (body.onGround) {
+            slamming = false;
+            emit('slamland', { x: body.x + body.w / 2, y: body.y + body.h, speed: F.SLAM_SPEED, mat: body.groundMat });
+          } else if (body.inWater && body.waterDepth >= F.SWIM_DEPTH) { slamming = false; pl.vy = F.SLAM_SPEED * 0.4; }
+          finish(dt, false);
+          if (!slamming && body.onGround) pl.vy = 0;
+          return;
+        }
       }
       const iy = input.axisY();
       // steep ground: follow it down; slide when it is steeper than SLIDE_ANGLE
@@ -291,6 +367,14 @@ export function createHeroCtl(world, x, y, opts = {}) {
         if (held && Math.abs(pl.vy) < F.HALF_GRAV_THRESHOLD) g *= 0.5;      // apex hang
         pl.vy = approach(pl.vy, iy > 0 ? F.FAST_FALL_MAX : F.MAX_FALL, g * dt);
       } else if (pl.vy > 0) pl.vy = 0;
+      // glide: jump held while falling (or rising in an updraft) caps the fall; an updraft lifts the glider
+      const glideNow = F.GLIDE > 0 && !grounded && held && iy <= 0 && stun <= 0 && !(F.WALL_SLIDE_MAX > 0 && wallDir !== 0 && ix === wallDir)
+        && (pl.vy >= 0 || (gliding && pl.updraft));
+      if (glideNow) {
+        if (pl.updraft) pl.vy = approach(pl.vy, -F.GLIDE_RISE, 1800 * dt);   // (outpulls the gravity applied above)
+        else if (pl.vy > F.GLIDE_FALL) pl.vy = approach(pl.vy, F.GLIDE_FALL, 1500 * dt);
+      }
+      if (glideNow !== gliding) { gliding = glideNow; emit('glide', { on: gliding }); }
       // wall slide: falling while pressing into a wall
       const wallNow = F.WALL_SLIDE_MAX > 0 && !grounded && wallDir !== 0 && ix === wallDir && pl.vy > 0;
       if (wallNow && pl.vy > F.WALL_SLIDE_MAX) pl.vy = F.WALL_SLIDE_MAX;
@@ -309,24 +393,55 @@ export function createHeroCtl(world, x, y, opts = {}) {
   /** One swimming tick. @param {number} dt @param {number} ix @param {number} iy @param {PlatformerInput} input */
   function swim(dt, ix, iy, input) {
     if (!swimming) { swimming = true; canCut = false; }
+    if (gliding) { gliding = false; emit('glide', { on: false }); }
     const acc = (ix !== 0 ? F.RUN_ACCEL : F.RUN_DECEL) * F.SWIM_DRAG;
     pl.vx = approach(pl.vx, ix * F.SWIM_RUN_MAX, acc * dt);
     if (ix !== 0) pl.facing = ix;
     const depth = body.waterDepth, float = F.BODY_H * F.SWIM_FLOAT;
     // no input: settle at the float line; up / down rise and sink
-    const target = iy > 0 ? F.SWIM_SINK : iy < 0 ? -F.SWIM_RISE : Math.max(-F.SWIM_RISE, Math.min(F.SWIM_SINK, (float - depth) * 4));
+    const settle = Math.max(-F.SWIM_RISE, Math.min(F.SWIM_SINK, (float - depth) * 4));
+    // without DIVE the body only floats: down does not sink it and it is pushed back up to the float line
+    const target = F.DIVE > 0 ? (iy > 0 ? F.SWIM_SINK : iy < 0 ? -F.SWIM_RISE : settle) : (iy < 0 ? -F.SWIM_RISE : settle);
     pl.vy = approach(pl.vy, target, F.SWIM_ACCEL * dt);
+    if (F.DIVE <= 0 && depth > float + 6 && pl.vy > 0) pl.vy = 0;
     if (input.buffered(JUMP, F.INPUT_BUFFER)) {
       input.consume(JUMP);
-      if (depth <= float + 4) { jump(); pl.vy = -F.SWIM_JUMP; leaping = true; swimming = false; }
+      if (depth <= float + 4) { jump(); pl.vy = -F.SWIM_JUMP; leaping = true; swimming = false; airJumps = F.AIR_JUMPS; canDash = true; }   // leaving the water refills the air jump
       else { pl.vy = -F.SWIM_STROKE; emit('stroke', { x: body.x + body.w / 2, y: body.y }); }
     }
     body.rising = pl.vy < 0;
     body.stickDown = false;
-    body.moveX(endHeld(pl.vx * dt), onHitX, 0, 0);
+    body.moveX(endHeld((pl.vx + pl.current) * dt), onHitX, 0, 0);
     body.moveY(pl.vy * dt, onHitY, 0, 0);
     body.updateContacts();
     finish(dt, false);
+  }
+
+  /** One swing tick on the rope. @param {number} dt @param {number} ix @param {number} iy */
+  function swing(dt, ix, iy) {
+    const T = /** @type {NonNullable<typeof teth>} */ (teth);
+    T.t += dt;
+    if (iy < 0) T.len = Math.max(F.TETHER_MIN, T.len - F.TETHER_REEL * dt);
+    else if (iy > 0) T.len = Math.min(F.TETHER_MAX, T.len + F.TETHER_REEL * dt);
+    // gravity along the arc, plus the pump: a push along +x projected on the tangent (cos th)
+    const acc = (-F.GRAVITY * Math.sin(T.th) + ix * F.TETHER_PUMP * Math.cos(T.th)) / T.len;
+    T.om += acc * dt;
+    T.om *= Math.max(0, 1 - F.TETHER_DAMP * dt);
+    const vmax = F.TETHER_VMAX / T.len;
+    if (T.om > vmax) T.om = vmax; else if (T.om < -vmax) T.om = -vmax;
+    T.th += T.om * dt;
+    if (T.th > 2.3) { T.th = 2.3; T.om = Math.min(0, T.om); } else if (T.th < -2.3) { T.th = -2.3; T.om = Math.max(0, T.om); }
+    const tx = T.ax + Math.sin(T.th) * T.len - body.w / 2, ty = T.ay + Math.cos(T.th) * T.len - body.h / 2;
+    let hit = false, floor = false;
+    body.rising = ty < body.y; body.stickDown = false;
+    body.moveX(endHeld(tx - body.x), () => { hit = true; }, 0, 0);
+    const dy = ty - body.y;
+    body.moveY(dy, () => { hit = true; if (dy > 0) floor = true; }, 0, 0);
+    body.updateContacts();
+    if (hit) T.om *= -0.3;                                          // a wall or ceiling knocks the swing back
+    pl.vx = T.om * T.len * Math.cos(T.th); pl.vy = -T.om * T.len * Math.sin(T.th);
+    if (Math.abs(pl.vx) > 12) pl.facing = pl.vx > 0 ? 1 : -1; else if (ix !== 0) pl.facing = ix;
+    if (body.onGround && (pl.vy >= 0 || floor)) pl.release();         // swung onto a floor: stand (not bounce off it, still roped)
   }
 
   function jump() {
@@ -373,7 +488,7 @@ export function createHeroCtl(world, x, y, opts = {}) {
     anim.vx = pl.vx; anim.vy = pl.vy; anim.facing = pl.facing; anim.grounded = g;
     anim.slope = g ? body.groundSlope : 0;
     anim.inWater = body.inWater; anim.waterDepth = body.waterDepth;
-    anim.state = dashT > 0 ? 'dash' : onLadder ? 'climb' : swimming ? 'swim' : g ? (sliding ? 'slide' : Math.abs(pl.vx) > 8 ? 'run' : 'idle') : walling ? 'wall' : pl.vy < 0 ? 'jump' : 'fall';
+    anim.state = teth ? 'tether' : dashT > 0 ? 'dash' : slamming ? 'slam' : onLadder ? 'climb' : swimming ? 'swim' : g ? (sliding ? 'slide' : Math.abs(pl.vx) > 8 ? 'run' : 'idle') : walling ? 'wall' : gliding ? 'glide' : pl.vy < 0 ? 'jump' : 'fall';
     void dt;
   }
 

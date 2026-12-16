@@ -1,8 +1,9 @@
-// Glimmerwood world map. Generated level data: 8x8 px tiles, 60x34 tile view.
-// Legend: . air  # rock  - one-way branch  / \ slopes  ^ thorns  ~ water surface  w water
-//         B bramble (dash breaks)  C crumbling ledge
-// Marks:  P player  S save well  A ability shrine  L life cell  o orb  K ember seed
-//         c crawler  f flyer  t spitter  T Elder Tree altar  M boss
+// The Glimmerwood (stage 1) world map. Generated level data: 8x8 px tiles, 60x34 tile view.
+// Legend used here: . air  # rock  - one-way branch  / \ slopes  ^ thorns  ~ water surface  w water
+//         B bramble (dash breaks)  (the full tile legend, incl. C X = l v V, is main.js LEGEND; see AGENTS.md)
+// Marks:  P player start  S spirit well  A ability shrine (the power: the room's `ability`)  L life cell  o orb  K ember seed
+//         T Elder Tree altar  c crawler  f flyer  t spitter  M the Blightmoth (boss; heart's 'boss1' exit → stage 2)
+//         (c f t M are the plug-ins of game/stage1/foes.js)
 export const START_ROOM = 'hollow';
 
 export const ROOMS = {
@@ -141,6 +142,7 @@ export const ROOMS = {
   },
   leapshrine: {
     name: "Shrine of Leaping",
+    ability: 'leap',
     biome: "shrine",
     exits: [
       {side: 'left',from: 23,to: 27,room: 'thorns'},
@@ -228,6 +230,7 @@ export const ROOMS = {
   },
   shaft: {
     name: "Rootshaft",
+    ability: 'cling',
     biome: "shaft",
     exits: [
       {side: 'left',from: 3,to: 7,room: 'canopy'},
@@ -368,6 +371,7 @@ export const ROOMS = {
   },
   dashshrine: {
     name: "Shrine of the Swift Wind",
+    ability: 'dash',
     biome: "shrine",
     exits: [
       {side: 'left',from: 24,to: 28,room: 'grotto'},
@@ -414,6 +418,7 @@ export const ROOMS = {
     biome: "heart",
     exits: [
       {side: 'up',from: 32,to: 36,room: 'glade'},
+      {side: 'down',from: 50,to: 54,room: 'reachgate',locked: 'boss1'},
     ],
     rows: [
       "################################.....#################################",
@@ -446,10 +451,10 @@ export const ROOMS = {
       "#....................................................................#",
       "#....................................................................#",
       "#....................................................................#",
-      "######################################################################",
-      "######################################################################",
-      "######################################################################",
-      "######################################################################",
+      "##################################################.....###############",
+      "##################################################.....###############",
+      "##################################################.....###############",
+      "##################################################.....###############",
     ],
   },
 };

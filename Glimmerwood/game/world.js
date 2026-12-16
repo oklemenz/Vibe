@@ -1,1 +1,1 @@
-export { ROOMS, START_ROOM } from './rooms.js';
+export { ROOMS, START_ROOM, STAGES, stageOf, stageOfBoss } from './stages.js';
