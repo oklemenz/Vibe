@@ -32452,8 +32452,8 @@ ${rows}${b.warnings.length ? `
       rows: [
         "############################################################",
         "############################################################",
-        "############################################################",
-        "############################################################",
+        "#########......................#############################",
+        "#########......................#############################",
         "#########......L.....................................#######",
         "#########...#######..................................#######",
         "#########...#######..................................#######",
@@ -33270,7 +33270,6 @@ ${rows}${b.warnings.length ? `
       seedLook: "ember",
       seedRamp: "EMBER",
       seedShade: 3,
-      seedLight: [1, 0.7, 0.3],
       seal: { look: "bark", ramp: "BARK", shade: 3 },
       seedHow: "Bring it to the Elder Tree in Duskfall Glade.",
       seedDone: "All three! Return to the Elder Tree.",
@@ -33296,7 +33295,6 @@ ${rows}${b.warnings.length ? `
       seedLook: "tide",
       seedRamp: "CRYSTAL",
       seedShade: 4,
-      seedLight: [0.4, 0.8, 1],
       seal: { look: "slab", ramp: "STONE", shade: 4 },
       altarHint: "The Moonwell brightens.",
       awakenBanner: { title: "THE MOONWELL AWAKENS", how: "Its light pierces the deep. The way to the Maw is open." },
@@ -33320,7 +33318,6 @@ ${rows}${b.warnings.length ? `
       seedLook: "sun",
       seedRamp: "GOLD",
       seedShade: 4,
-      seedLight: [1, 0.88, 0.55],
       seal: { look: "slab", ramp: "STONE", shade: 4 },
       altarHint: "The Crown Hearth flares.",
       awakenBanner: { title: "THE CROWN HEARTH BURNS", how: "Its fire climbs the crown. The Hollow Star waits above." },
@@ -39140,7 +39137,7 @@ ${rows}${b.warnings.length ? `
       },
       /**
        * A gameplay fact: 'land' { x, y, fall } · 'slam' / 'slamland' { x, y } · 'hit' / 'dashhit' { x, y } · 'dash' { x, y, dir }
-       * · 'roar'/'quake'/'boom' (unsent yet) · 'crush' · 'brazier'/'altar' · 'flare' {dir} · 'hurt' · 'jump'/'walljump'/'airjump'. Needs finite x, y.
+       * · 'roar'/'quake'/'boom' { x, y } · 'crush' · 'brazier'/'altar' · 'flare' {dir} · 'hurt' · 'jump'/'walljump'/'airjump'. Needs finite x, y.
        * @param {string} type @param {any} p
        */
       event(type, p) {
@@ -41678,6 +41675,7 @@ ${rows}${b.warnings.length ? `
       null
     );
     let titleSel = 0, pauseSel = 0;
+    let confirmNew = false, confirmSel = 0;
     const hero = {
       hp: 4,
       energy: 0,
@@ -44407,6 +44405,23 @@ ${rows}${b.warnings.length ? `
       });
       drawHelpGrid(ui, TOUCH.used ? HELP.rows : HELP.rows.slice(0, 2), H - 30);
       font_exports.draw(ui, TOUCH.used ? "TAP THE MIDDLE TO START" : "PRESS Z OR ENTER", W / 2, H - 13, { font: FONT_UI2, color: Math.floor(modeT * 2) % 2 ? UI[5] : UI[3], align: "center", shadow: UI[0] });
+      if (confirmNew) drawConfirmNew(ui);
+    }
+    function drawConfirmNew(ui) {
+      ui.rect(0, 0, W, H, UI[0], 0.6);
+      const bw = 236, bh = 92, bx = Math.round((W - bw) / 2), by = Math.round((H - bh) / 2);
+      ui.rect(bx, by, bw, bh, UI[1], 0.96);
+      ui.rect(bx, by, bw, 1, UI[3], 1);
+      ui.rect(bx, by + bh - 1, bw, 1, UI[3], 1);
+      ui.rect(bx, by, 1, bh, UI[3], 1);
+      ui.rect(bx + bw - 1, by, 1, bh, UI[3], 1);
+      font_exports.draw(ui, "START A NEW GAME?", W / 2, by + 10, { font: FONT_BOLD2, color: UI[5], align: "center", shadow: UI[0] });
+      font_exports.draw(ui, "Your saved progress will be lost.", W / 2, by + 26, { font: FONT_UI2, color: EMBER[3], align: "center", shadow: UI[0] });
+      ["NO, KEEP MY SAVE", "YES, START OVER"].forEach((it, i) => {
+        const y = by + 48 + i * 16, sel = i === confirmSel;
+        if (sel) ui.rect(W / 2 - 70, y - 3, 140, 13, i === 1 ? BLIGHT[3] : UI[2], 0.85);
+        font_exports.draw(ui, it, W / 2, y, { font: FONT_BOLD2, color: sel ? UI[5] : UI[3], align: "center", shadow: UI[0] });
+      });
     }
     function drawHelpGrid(ui, rows, bottom) {
       const all = [HELP.head, ...rows], LH = 10, PAD4 = 4;
@@ -44564,22 +44579,40 @@ ${rows}${b.warnings.length ? `
           tick++;
           G.time += 0;
           const n = hasSave() ? 2 : 1;
-          if (input.pressed("down")) {
-            titleSel = (titleSel + 1) % n;
-            SFX.play("menu");
-          }
-          if (input.pressed("up")) {
-            titleSel = (titleSel + n - 1) % n;
-            SFX.play("menu");
-          }
-          if (input.pressed("confirm")) {
-            SFX.unlock();
-            SFX.play("select");
-            const pick = n === 2 && titleSel === 0 ? "continue" : "new";
-            startFade(() => {
-              if (pick === "continue") continueGame();
-              else newGame();
-            });
+          if (confirmNew) {
+            if (input.pressed("down") || input.pressed("up") || input.pressed("left") || input.pressed("right")) {
+              confirmSel = 1 - confirmSel;
+              SFX.play("menu");
+            }
+            if (input.pressed("cancel") || input.pressed("pause") || input.pressed("map")) {
+              confirmNew = false;
+              SFX.play("menu");
+            } else if (input.pressed("confirm")) {
+              SFX.play("select");
+              confirmNew = false;
+              if (confirmSel === 1) startFade(newGame);
+            }
+          } else {
+            if (input.pressed("down")) {
+              titleSel = (titleSel + 1) % n;
+              SFX.play("menu");
+            }
+            if (input.pressed("up")) {
+              titleSel = (titleSel + n - 1) % n;
+              SFX.play("menu");
+            }
+            if (input.pressed("confirm")) {
+              SFX.unlock();
+              SFX.play("select");
+              const pick = n === 2 && titleSel === 0 ? "continue" : "new";
+              if (pick === "new" && n === 2) {
+                confirmNew = true;
+                confirmSel = 0;
+              } else startFade(() => {
+                if (pick === "continue") continueGame();
+                else newGame();
+              });
+            }
           }
           panT.x += dt * 14;
           if (panT.x > R2.grid.pxW - 260) panT.x = 200;
@@ -44869,13 +44902,15 @@ ${rows}${b.warnings.length ? `
     } };
     if (app.renderer && app.renderer.setAutoQuality && !app.param("q", "")) app.renderer.setAutoQuality(true);
     if (app.renderer && app.renderer.setScale && !app.param("scale", 0) && typeof requestAnimationFrame === "function") {
+      const crisp = !!app.param("crisp", false);
       let bw = 0, bh = 0;
       const fit = () => {
         if (canvas.width !== bw || canvas.height !== bh) {
           bw = canvas.width;
           bh = canvas.height;
           const exact = Math.min(bw / W, bh / H), whole = Math.floor(exact);
-          if (bw > 0 && bh > 0) app.renderer.setScale(bh > bw && whole >= 1 && whole / exact < 0.9 ? exact : 0);
+          const useExact = !crisp || bh > bw && whole >= 1 && whole / exact < 0.9;
+          if (bw > 0 && bh > 0) app.renderer.setScale(useExact ? exact : 0);
         }
         requestAnimationFrame(fit);
       };

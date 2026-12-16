@@ -42,6 +42,7 @@ Glimmerwood is a pixel Metroidvania in 3 stages, 31 rooms and 9 powers. It runs 
 | `?demo=1` | The stage-1 autopilot |
 | `?q=low` | Pins the light tier |
 | `?scale=2` | Pins the output scale |
+| `?crisp=1` | Pixel-perfect whole-number scale instead of FIT (§14) |
 | `?touch=1` | Forces the touch layer |
 
 ---
@@ -52,7 +53,7 @@ Glimmerwood is a pixel Metroidvania in 3 stages, 31 rooms and 9 powers. It runs 
 |---|---|
 | `index.html` | The shipped page. It holds the `#view` canvas, the `#loading` screen and an `#err` box filled by an inline error handler. It loads `game.js` as a classic script. |
 | `dev.html` | Same page, but loads `<script type="module" src="main.js">` |
-| `main.js` | The whole runtime (~2.5k lines): legend, save state, room build and cache, scene (play, render, HUD, map, screens), loader, portrait fit, touch, startup (`(async () => …)()`, main.js:2425) |
+| `main.js` | The whole runtime (~2.5k lines): legend, save state, room build and cache, scene (play, render, HUD, map, screens), loader, screen fit, touch, startup (`(async () => …)()`, main.js:2425) |
 | `game.js` | esbuild IIFE bundle of main.js + game/ + engine/ (~2 MB). It is generated, and is meant to be committed with its sources. **Never edit it.** |
 | `build.sh`, `start.sh` | Build (esbuild) and a local server on port 8000 |
 | `styles.css` | Full-window layout with no `overflow:hidden`, so iOS can collapse its toolbars. Landscape safe-area inset, `image-rendering: pixelated`, loading-screen states, reduced motion. |
@@ -73,13 +74,6 @@ Glimmerwood is a pixel Metroidvania in 3 stages, 31 rooms and 9 powers. It runs 
 | `shots/`, `.t0` | Dev output of the pixelcore look rounds (§16), ignored by `.gitignore`. The game never reads them. |
 | `.gitignore` | Ignores `.t0`, `shots/` and `.playwright-mcp/` (session output). |
 
-**Git hygiene:** when this was written, HEAD still held the old stage-1-only layout (game/art.js, ctl.js, rooms.js, sound.js, world.js and a stage-1 game.js bundle). The current layout was not committed:
-- staged (some with later unstaged edits): DECISIONS.md, game/stages.js, game/stage2/{biomes,foes,rooms}.js, game/world.js, the moves to game/core/{art,ctl,sound}.js and game/stage1/rooms.js;
-- modified, not staged: main.js, game.js, index.html, dev.html, README.md;
-- untracked: game/core/life.js, game/core/ramps.js, game/stage1/{biomes,foes,music}.js, game/stage2/music.js, game/stage3/, tools/, AGENTS.md.
-
-A fresh clone of that HEAD runs the old stage-1 bundle, not this game. Commit all of it (staged, modified and untracked) together.
-
 ---
 
 ## 4. Architecture
@@ -91,7 +85,7 @@ A fresh clone of that HEAD runs the old stage-1 bundle, not this game. Commit al
 | Frame | `W = 480, H = 270`, `setFrame(W, H)` (main.js:28-29) |
 | Tiles | 8 px, so one view is 60×34 tiles |
 | Fixed step | `STEP = 1/60` (engine/core/loop.js) |
-| Scale | Whole-number output scale, letterboxed. Fractional only in the portrait fit (§14). |
+| Scale | The exact largest scale that keeps 16:9, centred and letterboxed (FIT, §14). `?crisp=1` restores whole-number steps. |
 | Palettes | `buildGamePalette()` runs once at module load (main.js:30) |
 
 ### Startup (main.js:2425-2556)
@@ -102,7 +96,7 @@ A fresh clone of that HEAD runs the old stage-1 bundle, not this game. Commit al
 4. `createApp({ seed: 7, input: { preset: 'platformer', extraActions: ['map'], extraKeys, padButtons } })` (main.js:2435).
 5. `globalThis.GW`.
 6. Auto quality, unless `?q` is set.
-7. Portrait fit, anti-zoom handlers and the touch layer.
+7. Screen fit (§14), anti-zoom handlers and the touch layer.
 8. `app.start()`.
 9. `LOADER.done()` after the first frame.
 
@@ -202,9 +196,8 @@ Respawn, the title backdrop, an altar waking and a boss being cleared all **re-e
 | `boss` | Boss id = the `BOSSES` key of the stage's boss plug-in. Lock `bossN` is open once `STAGES[N-1].boss` is in `G.bosses`. The **last** stage's boss ends the game. `migrate` maps the old `bossDead` flag to `STAGES[0].boss`. |
 | `mapTitle`, `goal` | Map header. Banner subtitle on stage entry, on a new game and in the demo (`STAGES[0].goal`). |
 | `altar` | `'tree'` / `'hearth'` have their own draw code (`drawProp`, main.js:1471, 1494; `drawHearth` 1531). Anything else draws the Moonwell. |
-| `seedLook` | `'sun'` / `'tide'` have their own draw code. Anything else draws the ember seed. |
+| `seedLook` | `'sun'` / `'tide'` have their own draw code, light included (`drawItem`: sun `[1,0.86,0.5]`, tide `[0.4,0.8,1]`). Anything else draws the ember seed with the ember light `[1,0.7,0.3]`. |
 | `seedRamp`, `seedShade` | Seed colour = `RAMPS[seedRamp][seedShade]`. Falls back to EMBER, shade 3 (`seedColor`, main.js:205). The ramp must be exported by art.js. |
-| `seedLight` | **Not read anywhere.** The seed's light is hard-coded per `seedLook` branch in `drawItem` (main.js:1431 sun `[1,0.86,0.5]`, 1438 tide `[0.4,0.8,1]`, 1444 ember `[1,0.7,0.3]`). |
 | `seal` | Required. `{ look, ramp, shade }`: the look of the stage's sealed down exit (`'bark'` roots, anything else a stone slab; `drawRuntimeTiles`, main.js:1602-1617) and the colour of its burst when it opens (`RAMPS[ramp][shade]`, `sealBurstColor`, main.js:209). Stage 1 `{ 'bark', 'BARK', 3 }`, stages 2 and 3 `{ 'slab', 'STONE', 4 }`. Without it `sealOf` (main.js:207) uses the slab. |
 | `awakenBanner` | Required. Shown when the altar wakes. |
 | `clearBanner?`, `clearMusic?` | After a **non-final** boss. The fallback banner is "`<NAME>` FALLS". |
@@ -248,7 +241,7 @@ Respawn, the title backdrop, an altar waking and a boss being cleared all **re-e
    - Give the stage's `A` shrine rooms an `ability` field (there is no fallback table; without one the shrine grants `leap`, and the validator reports it).
    - The HUD has no cap: more than 9 slots stack upward in rows of 9 (§13).
    - Consider adding the power to `HELP` and `README.md`.
-9. **New looks.** A new `altar` or `seedLook` value needs draw code in main.js `drawProp`/`drawItem`, including its own `addLight` colour (`seedLight` is not read). Otherwise it is drawn as the Moonwell or the ember seed, with the ember light.
+9. **New looks.** A new `altar` or `seedLook` value needs draw code in main.js `drawProp`/`drawItem`, including its own `addLight` colour. Otherwise it is drawn as the Moonwell or the ember seed, with the ember light.
 10. **New tile characters.** Add them to `LEGEND` (main.js:38-43) **and** to `TILE_CHARS` in art.js (art.js:36). main.js, life.js (`TILES`) and the validator import that one string. Live materials must be ≥ 4 so the bake skips them (§10). A new mark that main.js reads itself also goes into `BUILTIN_MARKS` (art.js:39).
 11. **Saves.** No migration code is needed: `migrate` deep-merges `abilities`, `altars` and `offered`, and clears `done` for saves that have not beaten the new last boss (§15).
 12. **Verify.**
@@ -474,7 +467,6 @@ No exit fires while a transition is pending, while Lumen is dead, or while a dea
   - **or he leaves through an exit the lava never reaches** (`escapeExit`, main.js:1169-1172): an `up` exit, or a side exit wholly above `endRow`, with his feet more than 4 px above the lava.
   - Then the room joins `G.escaped`, the seed is saved with it, and the lava becomes solid crust for good. LIFE gets `escape {on: false, x, y}`.
 - **Lost** (`abortEscape`, main.js:1226-1232): death (`heroDie` also saves), any other exit (a `down` exit, a low side exit, or leaving with the feet in the lava), and any other room change (`enterRoom` aborts a running escape: Save & Quit, a debug jump). The seed is un-taken (it waits in its room again), and the next entry starts afresh.
-- `migrate` counts an old save that holds a seed-set escape's seed but not the room in `escaped` as survived (main.js:147-152), since an older build saved the seed at once.
 - forgecore uses `{ seed: true, speed: 28, startRow: 88, endRow: 12 }` (game/stage3/rooms.js:423). Both of its exits (up to gearworks, right at rows 4-8 to kiln) are above `endRow`.
 
 ---
@@ -492,7 +484,7 @@ main.js has **no built-in foes**: every foe and boss of every stage is a plug-in
 | `t` | spitter | 12×12 | 3 | Every 2.4 s, if Lumen is within 220 px and in line of sight, it shoots at 80 px/s |
 | `M` | **blightmoth** (boss) | 28×22 | 18 | See below |
 
-These were main.js built-ins until they moved here. Numbers, drawing, sounds and the order of every `ctx.rnd()` call are unchanged, so the recorded stage-1 runs (the demo regression, §16) replay exactly.
+The stage-1 demo regression (§16) replays these foes tick for tick: changing their numbers or the order of their `ctx.rnd()` calls changes it.
 
 **The Blightmoth:**
 - Fields: `introMusic: 'cave'` (its room is quiet until it wakes), `music: false` (main starts no boss music; the moth starts `'boss'` itself at its roar), `sfxHit: 'bossHit'`, `sfxRoar: 'bossRoar'`.
@@ -953,7 +945,7 @@ LIFE is **purely visual**: collision and progression stay in main.js.
 
 **Title** (`drawTitle`, main.js:2132):
 - `GLIMMERWOOD` over a backdrop that pans across `glade`.
-- Continue (only when a save exists) and New Game.
+- Continue (only when a save exists) and New Game. With a save, New Game asks for confirmation first (§15).
 - The `HELP` grid (main.js:90-101) lists one main binding per device. The TOUCH row appears once a touch has happened.
 
 **Pause:** Resume, Sound ON/OFF, Save & Quit to Title. The footer shows the room, deaths and time.
@@ -982,14 +974,14 @@ LIFE is **purely visual**: collision and progression stay in main.js.
 
 ---
 
-## 14. Portrait fit and quality
+## 14. Screen fit and quality
 
-- A rAF loop compares the canvas drawing buffer with its last size.
-- In portrait, when the whole-number scale wastes more than 10 % (`whole/exact < 0.9`), it calls `renderer.setScale(exact)`, the sharp-bilinear path. Otherwise it calls `setScale(0)` (main.js:2450-2461).
-- `?scale` disables this.
-- Auto quality is on unless `?q` is set (main.js:2441).
-
----
+- **FIT by default:** the frame is always shown at the exact largest scale that keeps its 16:9 aspect ratio, centred, with even bars only on the leftover axis. It follows a window resize smoothly, with no whole-number steps.
+- A rAF loop compares the canvas drawing buffer with its last size and calls `renderer.setScale(min(bw/W, bh/H))`, the renderer's sharp-bilinear path (pixels stay sharp; only their edges blend). It measures the buffer itself, because the renderer may cap its resolution below CSS size × DPR.
+- `?crisp=1` keeps the pixel-perfect whole-number scale (`setScale(0)`), except in portrait when the whole scale wastes more than 10 % of the width.
+- `?scale=<n>` pins the scale and disables the fit.
+- Auto quality is on unless `?q` is set.
+- Input mapping is unaffected: touch and pointer go through `renderer.clientToView`, which reads the current layout.
 
 ## 15. Save state and migration (main.js:103-158)
 
@@ -1017,10 +1009,10 @@ The save is `localStorage['glimmerwood.save.v1']` = `JSON.stringify(G)`, except 
   - It clears `done` unless the **last** stage's boss is in `bosses`, so a new final stage reopens finished saves.
   - It forces the list fields to be arrays.
   - A `room` the game no longer has warns and becomes the start of the furthest stage reached (`reachedStage`: the last stage whose earlier bosses are all dead). A `spawn` in an unknown room is dropped (main.js:145-146).
-  - A seed-set escape room whose `<id>:K:` seed is in `seeds` but which is not in `escaped` is added to `escaped` (main.js:147-152). Older builds saved that seed at once, so such a save would never see the escape again.
+  - A seed-set escape room whose `<id>:K:` seed is in `seeds` but which is not in `escaped` is added to `escaped` (main.js:147-152). This repairs saves written before the escape kept its seed out of the save; without it such a save could never run the escape again.
   - Renaming or deleting a room id still loses progress keyed on it (`seeds`, `orbs`, …). **Do not rename room ids.**
 - **Continue** enters at `G.spawn` (the last well), or at `G.room` if no well was ever used.
-- **New Game** overwrites the save at once, with no confirmation.
+- **New Game** with a save present first asks "START A NEW GAME?" (`confirmNew` / `drawConfirmNew`). "No, keep my save" is the default; up/down or left/right toggles, confirm picks, cancel/pause/map answer No. Only "Yes, start over" overwrites the save. With no save it starts at once.
 
 ---
 
@@ -1041,7 +1033,7 @@ The save is `localStorage['glimmerwood.save.v1']` = `JSON.stringify(G)`, except 
 | `script=<JSON>` | `app.input.script.timeline([...])`. Only with `room` or `stage`. |
 | `stage=N`, `stageN=1` | For N ≥ 2: a fresh game at `STAGES[N-1].start` with the rule above, and the stage banner. **Saves immediately.** `stage=1` (or N out of range) is ignored and the title screen shows (`debugStage`, main.js:2343). |
 | `demo=1` | Stage-1 autopilot from `hollow` into `thorns`, with the `STAGES[0].goal` banner |
-| `q`, `scale`, `touch` | See §14 and §13.1 |
+| `q`, `scale`, `crisp`, `touch` | See §14 and §13.1 |
 | Engine: `seed paused t cam view nohud nopasses nofx noair baketime env` | Handled by engine/app/app.js. `mute` is parsed there too, but has **no effect** on game audio. |
 
 **Debug URLs overwrite the save on that origin.** Use a private origin or port.
@@ -1115,7 +1107,7 @@ It does **not** check the clearances needed by `D`, `G`, `E` and `R`, or that cr
 ## 17. Conventions and rules
 
 **pixelcore rules that apply here:**
-- **Frame and pixels:** a fixed 480×270 frame and 8 px tiles. Draw at whole px only. Output scale is whole-number, fractional only in the portrait fit.
+- **Frame and pixels:** a fixed 480×270 frame and 8 px tiles. Draw at whole px only. The output scale is the exact FIT scale (sharp-bilinear); `?crisp=1` gives pixel-perfect whole-number scales (§14).
 - **No bitmaps or sprite sheets:** every sprite, plate and icon is procedural (`makeIcon` strings, batch shapes, the bake). Do not copy another game's art, levels or names.
 - **Light is computed** by the engine: deferred 2D light, bloom, haze. Every glow is a real light within the budgets in §10. The palette snaps the result, with one palette per biome.
 - **Seeded randomness only**, in game logic and visuals:
@@ -1152,17 +1144,16 @@ These are real code issues, left unchanged on purpose. Fix them deliberately and
 - The title backdrop and the default first bake are `'glade'` (main.js:770, 2421), and an unknown biome bakes as `BIOMES.glade`.
 - The escape's words (THE FORGE WAKES, The forge cools) and its `bossRoar` cue are in main.js, not in the room's `escape` data.
 - The first-cave tutorial hints are keyed on `START_ROOM` and fixed x positions (main.js:946-952).
-- `seedLight` in stages.js is not read: the seed lights are hard-coded per `seedLook` in `drawItem` (§5).
+- The seed lights are per `seedLook` in `drawItem`, not stage data (§5).
 
 **Robustness**
-- `stageOf(unknown)` still answers stage 1 (it now warns once). Callers that pass a room id from a save or a URL go through `isRoom` / `knownRoom` first.
+- `stageOf(unknown)` answers stage 1 and warns once. Callers that pass a room id from a save or a URL go through `isRoom` / `knownRoom` first.
 - The game does not check row sizes or exit pairing at runtime: run `tools/check-rooms.mjs` (§16).
 - Renaming a room id loses the room-scoped keys (`seeds`, `orbs`, `broken`, …) saved under the old id; `migrate` only fixes `room` and `spawn`.
 - `tools/check-rooms.mjs` does not check the `D` / `G` / `E` / `R` clearances or the cross-stage lock rule (§16).
 
 **Living-world layer**
 - main.js sends `escape {on, x, y}`, but life.js `event()` has no branch for it, so it does nothing.
-- life.js still calls `roar`/`quake`/`boom` "unsent yet" in its comment on `event()` (life.js:591); they are sent now (§12).
 
 ---
 

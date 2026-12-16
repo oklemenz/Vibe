@@ -6,7 +6,7 @@ Anchor: none
 ## Frame spec (all three stages)
 
 ```
-FRAME      480×270 (Lumen 8×16 body, ~10×18 drawn: 6.7 % of the short side); 8 px tiles (60×34 view); whole-number output scale (fractional sharp-bilinear only in the portrait fit); scene camera, side view
+FRAME      480×270 (Lumen 8×16 body, ~10×18 drawn: 6.7 % of the short side); 8 px tiles (60×34 view); exact FIT output scale, 16:9 kept and centred (sharp-bilinear; ?crisp=1 = whole-number scale); scene camera, side view
 OPENING VIEW  title over Duskfall Glade (glade); a new game opens in Rootsleep Hollow (hollow); stage 2 opens in Mirefall Descent (reachgate) under the Heart; stage 3 opens in Moonrise Ascent (ascent) above the Abyssal Maw
 INPUT      the user's own game: grid (8 px tiles, 60×34 view), palette per biome, Z bands, HUD, fonts, sfx/music style are the authority
 PLANES     per biome: sky · far (bg3) · mid (bg2) · near-back (bg1) · SURFACE (play, finish) · FORE/NEAR ink; biomeStack(); darkest dark in fore ink, lightest light in emitters

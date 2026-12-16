@@ -588,7 +588,7 @@ export function createWorldLife(o = {}) {
 
     /**
      * A gameplay fact: 'land' { x, y, fall } · 'slam' / 'slamland' { x, y } · 'hit' / 'dashhit' { x, y } · 'dash' { x, y, dir }
-     * · 'roar'/'quake'/'boom' (unsent yet) · 'crush' · 'brazier'/'altar' · 'flare' {dir} · 'hurt' · 'jump'/'walljump'/'airjump'. Needs finite x, y.
+     * · 'roar'/'quake'/'boom' { x, y } · 'crush' · 'brazier'/'altar' · 'flare' {dir} · 'hurt' · 'jump'/'walljump'/'airjump'. Needs finite x, y.
      * @param {string} type @param {any} p
      */
     event(type, p) {

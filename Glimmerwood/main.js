@@ -322,6 +322,8 @@ function gameScene(app) {
   /** @type {any} */ let MAP = null, WORLD = null, CTL = null;
   let mode = 'title', modeT = 0, fade = 1, fadeDir = -1, pending = /** @type {any} */ (null);
   let titleSel = 0, pauseSel = 0;
+  /** the title's "start a new game?" question (only when a save exists): open, and the picked answer (0 No, 1 Yes) */
+  let confirmNew = false, confirmSel = 0;
   const hero = { hp: 4, energy: 0, inv: 0, attackT: 0, attackCd: 0, attackDir: 'side', healT: 0, safe: { x: 0, y: 0 }, lastSafeT: 0,
     runPh: 0, landSquash: 0, charge: 0, dead: 0, drift: 0, driftDir: 1, trail: /** @type {Array<{x:number,y:number,a:number}>} */ ([]), blink: 0, ear: 0, onBridge: false };
   /** @type {any[]} */ let ENEMIES = [], SHOTS = [], ITEMS = [], PROPS = [], GHOSTS = [];
@@ -2144,6 +2146,22 @@ function gameScene(app) {
     });
     drawHelpGrid(ui, TOUCH.used ? HELP.rows : HELP.rows.slice(0, 2), H - 30);
     font.draw(ui, TOUCH.used ? 'TAP THE MIDDLE TO START' : 'PRESS Z OR ENTER', W / 2, H - 13, { font: FONT_UI, color: Math.floor(modeT * 2) % 2 ? UI[5] : UI[3], align: 'center', shadow: UI[0] });
+    if (confirmNew) drawConfirmNew(ui);
+  }
+  /** "start a new game?" over the title: what is lost, and No (the default) / Yes @param {any} ui */
+  function drawConfirmNew(ui) {
+    ui.rect(0, 0, W, H, UI[0], 0.6);
+    const bw = 236, bh = 92, bx = Math.round((W - bw) / 2), by = Math.round((H - bh) / 2);
+    ui.rect(bx, by, bw, bh, UI[1], 0.96);
+    ui.rect(bx, by, bw, 1, UI[3], 1); ui.rect(bx, by + bh - 1, bw, 1, UI[3], 1);
+    ui.rect(bx, by, 1, bh, UI[3], 1); ui.rect(bx + bw - 1, by, 1, bh, UI[3], 1);
+    font.draw(ui, 'START A NEW GAME?', W / 2, by + 10, { font: FONT_BOLD, color: UI[5], align: 'center', shadow: UI[0] });
+    font.draw(ui, 'Your saved progress will be lost.', W / 2, by + 26, { font: FONT_UI, color: EMBER[3], align: 'center', shadow: UI[0] });
+    ['NO, KEEP MY SAVE', 'YES, START OVER'].forEach((it, i) => {
+      const y = by + 48 + i * 16, sel = i === confirmSel;
+      if (sel) ui.rect(W / 2 - 70, y - 3, 140, 13, i === 1 ? BLIGHT[3] : UI[2], 0.85);
+      font.draw(ui, it, W / 2, y, { font: FONT_BOLD, color: sel ? UI[5] : UI[3], align: 'center', shadow: UI[0] });
+    });
   }
   /**
    * The controls as a table: a header row of actions, one row per device, columns sized to their widest cell and the
@@ -2257,12 +2275,24 @@ function gameScene(app) {
       if (mode === 'title') {
         tick++; G.time += 0;
         const n = hasSave() ? 2 : 1;
-        if (input.pressed('down')) { titleSel = (titleSel + 1) % n; SFX.play('menu'); }
-        if (input.pressed('up')) { titleSel = (titleSel + n - 1) % n; SFX.play('menu'); }
-        if (input.pressed('confirm')) {
-          SFX.unlock(); SFX.play('select');
-          const pick = n === 2 && titleSel === 0 ? 'continue' : 'new';
-          startFade(() => { if (pick === 'continue') continueGame(); else newGame(); });
+        if (confirmNew) {
+          // "start a new game?": up/down (or left/right) moves between No and Yes, confirm picks; cancel / pause /
+          // map = No. No is the default, so a double press never wipes a save.
+          if (input.pressed('down') || input.pressed('up') || input.pressed('left') || input.pressed('right')) { confirmSel = 1 - confirmSel; SFX.play('menu'); }
+          if (input.pressed('cancel') || input.pressed('pause') || input.pressed('map')) { confirmNew = false; SFX.play('menu'); }
+          else if (input.pressed('confirm')) {
+            SFX.play('select'); confirmNew = false;
+            if (confirmSel === 1) startFade(newGame);
+          }
+        } else {
+          if (input.pressed('down')) { titleSel = (titleSel + 1) % n; SFX.play('menu'); }
+          if (input.pressed('up')) { titleSel = (titleSel + n - 1) % n; SFX.play('menu'); }
+          if (input.pressed('confirm')) {
+            SFX.unlock(); SFX.play('select');
+            const pick = n === 2 && titleSel === 0 ? 'continue' : 'new';
+            if (pick === 'new' && n === 2) { confirmNew = true; confirmSel = 0; }   // a save exists: ask first
+            else startFade(() => { if (pick === 'continue') continueGame(); else newGame(); });
+          }
         }
         panT.x += dt * 14; if (panT.x > R.grid.pxW - 260) panT.x = 200;
         cam.update(dt, panT);
@@ -2440,20 +2470,23 @@ function firstRoomId() {
   // a shared file runs on any machine: the light quality steps down on a weak GPU (?q=high pins it)
   if (app.renderer && app.renderer.setAutoQuality && !app.param('q', '')) app.renderer.setAutoQuality(true);
 
-  // ---- portrait (phones): fill the width -------------------------------------------------------------------------
-  // The renderer shows the frame at the largest WHOLE scale that fits (crisp, even pixels). In portrait that can leave
-  // wide black side bars (a 780 px wide buffer: scale 1 draws only 480 px). There, when the whole scale
-  // wastes more than 10 % of the width, use the exact fitting scale instead (the renderer's sharp-bilinear path).
-  // ?scale=<n> pins the scale and turns this off.
+  // ---- fit the screen: the largest scale that keeps the 16:9 frame, centred (like a FIT + centre scale mode) ---------
+  // The renderer alone shows the frame at the largest WHOLE scale that fits (crisp, even pixels), which grows in steps
+  // while a window is resized and leaves wide bars. Instead the exact fitting scale is used (the renderer's
+  // sharp-bilinear path: px stay sharp, only their edges blend): the frame always fills the width or the height and
+  // follows a resize smoothly. ?crisp=1 keeps the whole-number scale (exact only in portrait, where whole steps waste
+  // most); ?scale=<n> pins the scale and turns this off.
   // Measured on the drawing buffer itself (the renderer may cap its resolution below css × dpr, and applies a new size
   // at the start of a frame), so it is re-checked once per frame: two integer compares.
   if (app.renderer && app.renderer.setScale && !app.param('scale', 0) && typeof requestAnimationFrame === 'function') {
+    const crisp = !!app.param('crisp', false);
     let bw = 0, bh = 0;
     const fit = () => {
       if (canvas.width !== bw || canvas.height !== bh) {
         bw = canvas.width; bh = canvas.height;
         const exact = Math.min(bw / W, bh / H), whole = Math.floor(exact);
-        if (bw > 0 && bh > 0) app.renderer.setScale(bh > bw && whole >= 1 && whole / exact < 0.9 ? exact : 0);
+        const useExact = !crisp || (bh > bw && whole >= 1 && whole / exact < 0.9);
+        if (bw > 0 && bh > 0) app.renderer.setScale(useExact ? exact : 0);
       }
       requestAnimationFrame(fit);
     };

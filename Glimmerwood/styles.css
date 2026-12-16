@@ -46,7 +46,7 @@ body * {
   }
 }
 
-/* The renderer draws the low-res frame at the largest whole-number scale that fits the canvas, letterboxed. */
+/* The renderer draws the low-res frame at the exact largest scale that keeps 16:9 (main.js screen fit), centred. */
 canvas {
   display: block;
   width: 100%;
@@ -69,11 +69,19 @@ canvas {
 
 .loading {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 10;
+  box-sizing: border-box;
+  /* centred inside the safe area (notch, home indicator) */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   background: radial-gradient(ellipse at 50% 60%, #241c3c 0%, #0a0814 70%);
   color: #f2eaff;
   font: bold 12px/1 ui-monospace, Menlo, Consolas, monospace;
@@ -90,7 +98,10 @@ canvas {
   flex-direction: column;
   align-items: center;
   gap: 14px;
-  width: min(320px, 72vw);
+  box-sizing: border-box;
+  width: 320px;
+  max-width: 72vw;   /* min() is not available everywhere: the same as min(320px, 72vw) */
+  margin: auto;      /* centred even where flex centring of an overflowing box falls back to the start */
 }
 .loading_moth {
   width: 8px;
@@ -151,4 +162,9 @@ canvas {
 @media (prefers-reduced-motion: reduce) {
   .loading { transition: none; }
   .loading_moth, .loading_label::after { animation: none; }
+}
+/* a phone held sideways is short: tighter spacing so the box never touches the edges */
+@media (max-height: 360px) {
+  .loading_box { gap: 8px; }
+  .loading_title { font-size: 16px; }
 }

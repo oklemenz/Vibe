@@ -13,7 +13,7 @@ import { ROOMS as ROOMS3, START_ROOM as START3 } from './stage3/rooms.js';
  * @typedef {{ id: number, key: string, name: string, start: string, rooms: string[], seeds: number, seedName: string,
  *   altarName: string, abilities: string[], boss: string, mapTitle: string, goal: string,
  *   altar: 'tree'|'moonwell'|'hearth', seedLook: 'ember'|'tide'|'sun', seedRamp: string, seedShade: number,
- *   seedLight: number[], seedHow?: string, seedDone?: string, altarHint: string,
+ *   seedHow?: string, seedDone?: string, altarHint: string,
  *   awakenBanner: Banner, clearBanner?: Banner, clearMusic?: string, seal: Seal, ending?: { title: string, lines: string[] } }} Stage
  */
 /** @type {Stage[]} */
@@ -21,20 +21,20 @@ export const STAGES = [
   { id: 1, key: 'stage1', name: 'The Glimmerwood', start: START1, rooms: Object.keys(ROOMS1), seeds: 3, seedName: 'EMBER SEED',
     altarName: 'the Elder Tree', abilities: ['leap', 'cling', 'dash'], boss: 'blightmoth', mapTitle: 'MAP OF THE GLIMMERWOOD',
     goal: 'The grove is fading. Find the three Ember Seeds.',
-    altar: 'tree', seedLook: 'ember', seedRamp: 'EMBER', seedShade: 3, seedLight: [1, 0.7, 0.3], seal: { look: 'bark', ramp: 'BARK', shade: 3 },
+    altar: 'tree', seedLook: 'ember', seedRamp: 'EMBER', seedShade: 3, seal: { look: 'bark', ramp: 'BARK', shade: 3 },
     seedHow: 'Bring it to the Elder Tree in Duskfall Glade.', seedDone: 'All three! Return to the Elder Tree.', altarHint: 'The Elder Tree stirs.',
     awakenBanner: { title: 'THE ELDER TREE AWAKENS', how: 'Its roots part. Descend to the Heart of the Grove.' },
     clearBanner: { title: 'THE BLIGHTMOTH FALLS', how: 'The Heart splits. Its roots plunge into a drowned sea below.' }, clearMusic: 'stage2' },
   { id: 2, key: 'stage2', name: 'The Drowned Reach', start: START2, rooms: Object.keys(ROOMS2), seeds: 4, seedName: 'TIDE SEED',
     altarName: 'the Moonwell', abilities: ['glide', 'slam', 'dive'], boss: 'lurelight', mapTitle: 'MAP OF THE DROWNED REACH',
     goal: 'The roots drink a drowned sea. Find the four Tide Seeds.',
-    altar: 'moonwell', seedLook: 'tide', seedRamp: 'CRYSTAL', seedShade: 4, seedLight: [0.4, 0.8, 1], seal: { look: 'slab', ramp: 'STONE', shade: 4 }, altarHint: 'The Moonwell brightens.',
+    altar: 'moonwell', seedLook: 'tide', seedRamp: 'CRYSTAL', seedShade: 4, seal: { look: 'slab', ramp: 'STONE', shade: 4 }, altarHint: 'The Moonwell brightens.',
     awakenBanner: { title: 'THE MOONWELL AWAKENS', how: 'Its light pierces the deep. The way to the Maw is open.' },
     clearBanner: { title: 'THE LURELIGHT FALLS', how: 'Moonlight pours UP through every root. The blight burns above.' }, clearMusic: 'stage3' },
   { id: 3, key: 'stage3', name: 'The Ashen Crown', start: START3, rooms: Object.keys(ROOMS3), seeds: 5, seedName: 'SUN SEED',
     altarName: 'the Crown Hearth', abilities: ['tether', 'phase', 'flare'], boss: 'hollow', mapTitle: 'MAP OF THE ASHEN CROWN',
     goal: 'The crown burns above the clouds. Find the five Sun Seeds.',
-    altar: 'hearth', seedLook: 'sun', seedRamp: 'GOLD', seedShade: 4, seedLight: [1, 0.88, 0.55], seal: { look: 'slab', ramp: 'STONE', shade: 4 }, altarHint: 'The Crown Hearth flares.',
+    altar: 'hearth', seedLook: 'sun', seedRamp: 'GOLD', seedShade: 4, seal: { look: 'slab', ramp: 'STONE', shade: 4 }, altarHint: 'The Crown Hearth flares.',
     awakenBanner: { title: 'THE CROWN HEARTH BURNS', how: 'Its fire climbs the crown. The Hollow Star waits above.' },
     ending: { title: 'DAWN OVER THE THREE WORLDS', lines: ['The Hollow was never a foe: it was every light Lumen took.', 'It folds back into him, and the Crown Hearth kindles.', 'Dawn runs down every root, from the crown to the drowned sea.'] } },
 ];
