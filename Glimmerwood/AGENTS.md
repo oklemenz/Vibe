@@ -968,7 +968,8 @@ LIFE is **purely visual**: collision and progression stay in main.js.
 
 **Touch layer details** (main.js:2471-2550):
 - Each finger keeps the edge actions (jump, strike, dash) of the zone it **started** in. Its hold actions follow it.
-- In menus a tap means up (top third), down (bottom third) or confirm. In the map any tap closes it.
+- In menus a tap on a menu row picks that row and confirms it (`menuTap` and `menuRows`, which mirror where `drawPause`, `drawTitle` and `drawConfirmNew` draw the rows). Beside the rows a tap does nothing in the pause menu and in the new-game question. On the title the old zones still work: top third up, bottom third down, middle confirm ("TAP THE MIDDLE TO START"). In the map any tap closes it; in the ending any tap goes on.
+- **Moving a menu row** means updating `menuRows` too, or touch hits the wrong row.
 - The first touch shows a 4 s zone hint (`drawTouchHint`), counted down by `dt` in `update` while playing (main.js:2251).
 - Anti-zoom: `gesture*` events, double taps within 350 ms and multi-touch moves are blocked.
 

@@ -41676,6 +41676,13 @@ ${rows}${b.warnings.length ? `
     );
     let titleSel = 0, pauseSel = 0;
     let confirmNew = false, confirmSel = 0;
+    const CONFIRM_Y = Math.round((H - 92) / 2);
+    function menuRows() {
+      const rows = (n, y0, w) => Array.from({ length: n }, (_, i) => ({ y: y0 + i * 16, w }));
+      if (mode2 === "pause") return rows(3, 110, 140);
+      if (mode2 === "title") return confirmNew ? rows(2, CONFIRM_Y + 48, 140) : rows(hasSave() ? 2 : 1, 140, 100);
+      return null;
+    }
     const hero = {
       hp: 4,
       energy: 0,
@@ -44409,7 +44416,7 @@ ${rows}${b.warnings.length ? `
     }
     function drawConfirmNew(ui) {
       ui.rect(0, 0, W, H, UI[0], 0.6);
-      const bw = 236, bh = 92, bx = Math.round((W - bw) / 2), by = Math.round((H - bh) / 2);
+      const bw = 236, bh = 92, bx = Math.round((W - bw) / 2), by = CONFIRM_Y;
       ui.rect(bx, by, bw, bh, UI[1], 0.96);
       ui.rect(bx, by, bw, 1, UI[3], 1);
       ui.rect(bx, by + bh - 1, bw, 1, UI[3], 1);
@@ -44712,6 +44719,30 @@ ${rows}${b.warnings.length ? `
         if (mode2 === "ending") drawEnding(ui);
         if (fade > 0) ui.rect(0, 0, W, H, 0, fade);
       },
+      /**
+       * A touch in a menu at view px (vx, vy): the row under it (drawn 13 px tall from y-3; each row owns its 16 px pitch,
+       * plus 10 px either side) becomes the selection. 'hit' = a row was picked (the caller confirms it), 'miss' = no
+       * row there, null = this mode has no menu rows.
+       * @param {number} vx @param {number} vy @returns {'hit' | 'miss' | null}
+       */
+      menuTap(vx, vy) {
+        const rows = menuRows();
+        if (!rows) return null;
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i];
+          if (Math.abs(vx - W / 2) <= r.w / 2 + 10 && vy >= r.y - 4 && vy < r.y + 12) {
+            if (mode2 === "pause") pauseSel = i;
+            else if (confirmNew) confirmSel = i;
+            else titleSel = i;
+            return "hit";
+          }
+        }
+        return "miss";
+      },
+      /** is the title's "start a new game?" question open (touch: a miss there does nothing) */
+      get asking() {
+        return confirmNew;
+      },
       inspect() {
         const b = CTL?.body;
         return {
@@ -44983,8 +45014,21 @@ ${rows}${b.warnings.length ? `
         for (const t of Array.from(e.changedTouches)) {
           const { fx, fy } = zoneOf(t);
           if (mode2 !== "play") {
-            const act = mode2 === "map" ? "map" : mode2 === "ending" ? "confirm" : fy < 0.33 ? "up" : fy > 0.67 ? "down" : "confirm";
-            S3.tap(act, 2);
+            if (mode2 === "map") {
+              S3.tap("map", 2);
+              continue;
+            }
+            if (mode2 === "ending") {
+              S3.tap("confirm", 2);
+              continue;
+            }
+            const hit = SCENE && SCENE.menuTap ? SCENE.menuTap(fx * W, fy * H) : null;
+            if (hit === "hit") {
+              S3.tap("confirm", 2);
+              continue;
+            }
+            if (hit === "miss" && (mode2 === "pause" || SCENE && SCENE.asking)) continue;
+            S3.tap(fy < 0.33 ? "up" : fy > 0.67 ? "down" : "confirm", 2);
             continue;
           }
           if (TOUCH.hint <= 0 && !TOUCH.shown) {

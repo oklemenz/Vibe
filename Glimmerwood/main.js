@@ -324,6 +324,18 @@ function gameScene(app) {
   let titleSel = 0, pauseSel = 0;
   /** the title's "start a new game?" question (only when a save exists): open, and the picked answer (0 No, 1 Yes) */
   let confirmNew = false, confirmSel = 0;
+  /** top of the "start a new game?" box (drawConfirmNew; its rows are hit-tested by menuRows) */
+  const CONFIRM_Y = Math.round((H - 92) / 2);
+  /**
+   * The menu rows on screen now, as drawn (centred on W/2, one row per 16 px): what a touch can pick directly.
+   * null = this mode has no menu rows. @returns {null | Array<{ y: number, w: number }>}
+   */
+  function menuRows() {
+    const rows = (/** @type {number} */ n, /** @type {number} */ y0, /** @type {number} */ w) => Array.from({ length: n }, (_, i) => ({ y: y0 + i * 16, w }));
+    if (mode === 'pause') return rows(3, 110, 140);                       // drawPause
+    if (mode === 'title') return confirmNew ? rows(2, CONFIRM_Y + 48, 140) : rows(hasSave() ? 2 : 1, 140, 100);   // drawConfirmNew / drawTitle
+    return null;
+  }
   const hero = { hp: 4, energy: 0, inv: 0, attackT: 0, attackCd: 0, attackDir: 'side', healT: 0, safe: { x: 0, y: 0 }, lastSafeT: 0,
     runPh: 0, landSquash: 0, charge: 0, dead: 0, drift: 0, driftDir: 1, trail: /** @type {Array<{x:number,y:number,a:number}>} */ ([]), blink: 0, ear: 0, onBridge: false };
   /** @type {any[]} */ let ENEMIES = [], SHOTS = [], ITEMS = [], PROPS = [], GHOSTS = [];
@@ -2151,7 +2163,7 @@ function gameScene(app) {
   /** "start a new game?" over the title: what is lost, and No (the default) / Yes @param {any} ui */
   function drawConfirmNew(ui) {
     ui.rect(0, 0, W, H, UI[0], 0.6);
-    const bw = 236, bh = 92, bx = Math.round((W - bw) / 2), by = Math.round((H - bh) / 2);
+    const bw = 236, bh = 92, bx = Math.round((W - bw) / 2), by = CONFIRM_Y;
     ui.rect(bx, by, bw, bh, UI[1], 0.96);
     ui.rect(bx, by, bw, 1, UI[3], 1); ui.rect(bx, by + bh - 1, bw, 1, UI[3], 1);
     ui.rect(bx, by, 1, bh, UI[3], 1); ui.rect(bx + bw - 1, by, 1, bh, UI[3], 1);
@@ -2351,6 +2363,26 @@ function gameScene(app) {
       if (mode === 'ending') drawEnding(ui);
       if (fade > 0) ui.rect(0, 0, W, H, 0x000000, fade);
     },
+    /**
+     * A touch in a menu at view px (vx, vy): the row under it (drawn 13 px tall from y-3; each row owns its 16 px pitch,
+     * plus 10 px either side) becomes the selection. 'hit' = a row was picked (the caller confirms it), 'miss' = no
+     * row there, null = this mode has no menu rows.
+     * @param {number} vx @param {number} vy @returns {'hit' | 'miss' | null}
+     */
+    menuTap(vx, vy) {
+      const rows = menuRows();
+      if (!rows) return null;
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        if (Math.abs(vx - W / 2) <= r.w / 2 + 10 && vy >= r.y - 4 && vy < r.y + 12) {
+          if (mode === 'pause') pauseSel = i; else if (confirmNew) confirmSel = i; else titleSel = i;
+          return 'hit';
+        }
+      }
+      return 'miss';
+    },
+    /** is the title's "start a new game?" question open (touch: a miss there does nothing) */
+    get asking() { return confirmNew; },
     inspect() {
       const b = CTL?.body;
       return { mode, room: G.room, x: b ? Math.round(b.x) : 0, y: b ? Math.round(b.y) : 0, vx: CTL ? Math.round(CTL.vx) : 0, state: CTL?.anim.state, hp: hero.hp, energy: hero.energy,
@@ -2555,9 +2587,17 @@ function firstRoomId() {
       const mode = modeNow();
       for (const t of Array.from(e.changedTouches)) {
         const { fx, fy } = zoneOf(t);
-        if (mode !== 'play') {                 // menus: tap = up / down / confirm; the map closes on any tap
-          const act = mode === 'map' ? 'map' : mode === 'ending' ? 'confirm' : fy < 0.33 ? 'up' : fy > 0.67 ? 'down' : 'confirm';
-          S.tap(act, 2); continue;
+        if (mode !== 'play') {
+          // menus: a tap on a menu row picks that row and confirms it (pause: Resume / Sound / Save & Quit; title:
+          // Continue / New Game; the new-game question: No / Yes). The map closes and the ending goes on with any tap.
+          // Beside the rows: nothing in the pause menu and the question (a stray tap must not resume or answer); on
+          // the title the old zones still work (top third up, bottom third down, middle = start).
+          if (mode === 'map') { S.tap('map', 2); continue; }
+          if (mode === 'ending') { S.tap('confirm', 2); continue; }
+          const hit = SCENE && SCENE.menuTap ? SCENE.menuTap(fx * W, fy * H) : null;
+          if (hit === 'hit') { S.tap('confirm', 2); continue; }
+          if (hit === 'miss' && (mode === 'pause' || (SCENE && SCENE.asking))) continue;
+          S.tap(fy < 0.33 ? 'up' : fy > 0.67 ? 'down' : 'confirm', 2); continue;
         }
         if (TOUCH.hint <= 0 && !TOUCH.shown) { TOUCH.hint = 4; TOUCH.shown = true; }
         const z = touchZone(fx, fy);
