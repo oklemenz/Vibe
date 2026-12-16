@@ -4,6 +4,7 @@
 
 - Play: [Click to Start](https://glimmerwood.oklemenz.de)
 - GitHub: [Click to Start](https://oklemenz.github.io/Vibe/Glimmerwood/index.html)
+- 3D Demo: [Click to Start](https://oklemenz.github.io/Vibe/Glimmerwood/3d-demo/index.html)
 - Source: [Directory](./Glimmerwood)
 
 ## Cubee
