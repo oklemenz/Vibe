@@ -1,0 +1,6 @@
+{
+  "name": "glimmerwood-poc3d",
+  "private": true,
+  "description": "Glimmerwood 2.5D proof of concept (Three.js). Built into game.js by build.sh; open index.html.",
+  "dependencies": { "three": "0.187.0" }
+}

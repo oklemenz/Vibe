@@ -8,6 +8,7 @@ the Hollow.
 - Play: [Click to Start](./index.html) 
   - open `index.html` in any browser
   - run `./start.sh` and visit http://localhost:8000
+- Play 3D demo: [Click to Start](./3d-demo/index.html)
 
 ## Controls
 
